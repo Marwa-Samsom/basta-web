@@ -8,7 +8,7 @@ import { seed, type DemoState } from './seed';
  */
 const KEY = 'basta.demo.state';
 /** يُرفع عند تغيير شكل البذرة — الحالة المحفوظة القديمة تُرمى */
-const VERSION = 7;
+const VERSION = 8;
 
 let state: DemoState | null = null;
 

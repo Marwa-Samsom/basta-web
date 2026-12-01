@@ -69,6 +69,7 @@ for (const s of SHOPS) {
 
 for (const b of BANNERS) {
   const c = b.color;
+  // بلا نصّ: العنوان يكتبه الموقع فوق الصورة
   const popup = b.key.startsWith('popups/');
   const [w, h] = popup ? [800, 600] : [1600, 600];
   write(
@@ -77,8 +78,7 @@ for (const b of BANNERS) {
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${tint(c, 0.35)}"/></linearGradient></defs>
   <rect width="${w}" height="${h}" fill="url(#g)"/>
   ${Array.from({ length: 6 }, (_, i) => `<circle cx="${(w / 6) * i + 80}" cy="${i % 2 ? 120 : h - 120}" r="${70 + (i % 3) * 30}" fill="#FFFFFF" opacity="0.07"/>`).join('')}
-  <text x="${w / 2}" y="${h / 2 - 10}" text-anchor="middle" font-family="${FONT}" font-size="${popup ? 56 : 72}" font-weight="700" fill="#FDFAF6">${esc(b.titleAr)}</text>
-  <text x="${w / 2}" y="${h / 2 + 60}" text-anchor="middle" font-family="${FONT}" font-size="${popup ? 30 : 36}" fill="#FDFAF6" opacity="0.85">${esc(b.titleEn)}</text>
+  <circle cx="${w / 2}" cy="${h / 2}" r="${h / 4}" fill="none" stroke="#FDFAF6" stroke-width="6" opacity="0.25"/>
 </svg>`,
   );
 }
