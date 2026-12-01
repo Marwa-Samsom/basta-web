@@ -62,7 +62,7 @@ const thumbOf = (p: Product): string | null => imagesOf(p)[0]?.url ?? null;
 
 const isLow = (v: Variant): boolean => v.stock - v.reserved <= v.lowStockThreshold;
 
-function listItem(p: Product) {
+function listItem(p: Product, lang: Lang = 'ar') {
   const prices = p.variants.map((v) => v.priceMinor);
   const onHand = p.variants.reduce((n, v) => n + v.stock, 0);
   const avail = p.variants.reduce((n, v) => n + Math.max(0, v.stock - v.reserved), 0);
@@ -73,8 +73,8 @@ function listItem(p: Product) {
     status: statusOf(p),
     vendorCategory: vendorCategory(p),
     variantCount: p.variants.length,
-    priceFrom: prices.length ? money(Math.min(...prices)) : null,
-    priceTo: prices.length ? money(Math.max(...prices)) : null,
+    priceFrom: prices.length ? money(Math.min(...prices), lang) : null,
+    priceTo: prices.length ? money(Math.max(...prices), lang) : null,
     onHand,
     available: avail,
     isLow: p.variants.some(isLow),
@@ -415,7 +415,7 @@ get('/vendor/products', (req) => {
     .filter((p) => matches(search, p.nameAr, p.nameEn, ...p.variants.map((v) => v.sku)))
     .sort((a, b) => (sort === 'oldest' ? a.updatedAt.localeCompare(b.updatedAt) : b.updatedAt.localeCompare(a.updatedAt)));
   const page = paginate(rows, req, 20);
-  return { ...page, items: page.items.map(listItem) };
+  return { ...page, items: page.items.map((p) => listItem(p, req.lang)) };
 });
 
 get('/vendor/products/:id', (req) => {
