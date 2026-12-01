@@ -5,6 +5,7 @@ import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { apiBase, pageLanguageHeaders } from '@/lib/api';
+import { mockFetch } from '@/mock/fetch';
 import { SEARCH_MAX } from '@/lib/storefront';
 
 /** اقتراح بنوعه (29 نوفمبر 2026): المنتج والفئة كلمة بحث، والمتجر يفتح صفحته */
@@ -66,7 +67,7 @@ function SearchBoxInner() {
         return;
       }
       try {
-        const res = await fetch(`${apiBase()}/storefront/suggest?q=${encodeURIComponent(value)}`, { signal: abort.signal, headers: pageLanguageHeaders() });
+        const res = await mockFetch(`${apiBase()}/storefront/suggest?q=${encodeURIComponent(value)}`, { signal: abort.signal, headers: pageLanguageHeaders() });
         if (res.status === 429) pausedUntil.current = Date.now() + 10_000;
         const data = res.ok ? ((await res.json()) as { suggestions?: unknown; items?: unknown }) : null;
         setSuggestions(suggestionsOf(data));

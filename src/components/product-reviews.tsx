@@ -5,6 +5,7 @@ import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { MoreButton } from '@/components/ui';
 import { apiBase, pageLanguageHeaders } from '@/lib/api';
+import { mockFetch } from '@/mock/fetch';
 import { formatDate, type Locale } from '@/lib/i18n';
 import { num, type ProductReview, type ProductReviews as Reviews } from '@/lib/storefront';
 
@@ -54,7 +55,7 @@ export function ProductReviews({ productId, initial }: { productId: string; init
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const res = await fetch(`${apiBase()}/products/${productId}/reviews?page=${batches.length + 1}`, { headers: pageLanguageHeaders() });
+      const res = await mockFetch(`${apiBase()}/products/${productId}/reviews?page=${batches.length + 1}`, { headers: pageLanguageHeaders() });
       if (!res.ok) throw new Error(String(res.status));
       const page = (await res.json()) as Reviews;
       setBatches((b) => [...b, page.items]);

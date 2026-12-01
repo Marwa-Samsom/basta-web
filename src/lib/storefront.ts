@@ -10,14 +10,13 @@
 import { unstable_cache } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { intlLocale, type Locale } from './i18n';
+import { mediaUrl } from './api';
+import { mockFetch } from '@/mock/fetch';
 
-export const API_BASE = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://127.0.0.1:4000/api/v1';
+/** نسخة العرض: لا خادم — البيانات من الطبقة الوهمية (src/mock) والصور من /demo */
+export const API_BASE = '/api/v1';
 
-/** أصل الخادم بلا بادئة الواجهة — الصور تُخدم منه على /uploads */
-export const API_ORIGIN = API_BASE.replace(/\/api\/v1\/?$/, '');
-
-export const imageUrl = (path: string | null): string | null =>
-  path ? `${API_ORIGIN}${path}` : null;
+export const imageUrl = (path: string | null): string | null => mediaUrl(path);
 
 export interface Price {
   minorUnits: string;
@@ -197,7 +196,7 @@ async function get<T>(path: string, revalidate = 60, currency?: string, lang?: L
 type Cached = { status: 200 | 404; body: unknown };
 const cachedFetchers = new Map<number, (url: string) => Promise<Cached>>();
 async function fetchFresh(url: string): Promise<Cached> {
-  const res = await fetch(`${API_BASE}${url}`, { cache: 'no-store' });
+  const res = await mockFetch(`${API_BASE}${url}`);
   if (res.status === 404) return { status: 404, body: null };
   if (!res.ok) throw new Error(`تعذّر تحميل ${url}: ${res.status}`);
   return { status: 200, body: await res.json() };

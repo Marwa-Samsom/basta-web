@@ -10,7 +10,6 @@ import { EmptyState } from '@/components/ui';
 import { PromoStrip } from '@/components/promo-strip';
 import { HeroBanners, type HeroSlide } from '@/components/hero-banners';
 import { pageCurrency } from '@/lib/currency-server';
-import { faultable, injectedFaults } from '@/lib/e2e-faults';
 import { formatDate, nameIn, textIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
 import { internalPath } from '@/lib/safe-path';
@@ -70,10 +69,9 @@ function CampaignSection({ campaign, locale }: { campaign: Campaign; locale: Loc
  * الإدارة شيئاً يبقى ما هو حقيقي: المتاجر وأحدث المنشور — لا صور مصطنعة.
  */
 export default async function HomePage() {
-  const [currency, locale, faults] = await Promise.all([pageCurrency(), pageLocale(), injectedFaults()]);
+  const [currency, locale] = await Promise.all([pageCurrency(), pageLocale()]);
   const t = translator(locale);
-  const section = <T,>(name: string, run: () => Promise<T>, fallback: T): Promise<T> =>
-    faultable(faults, name, run).catch(() => fallback);
+  const section = <T,>(_name: string, run: () => Promise<T>, fallback: T): Promise<T> => run().catch(() => fallback);
   // كل قسم بحارسه: فشل جلبه يُسقطه وحده لا الصفحة. «وصل حديثاً» كان بلا حارس فيُسقط فشلُه الرئيسية
   // كلها إلى «حدث خلل غير متوقّع» (DISC-010) — بلا بياناته يغيب القسم
   const [shopsPage, latest, banners, middleBanners, featured, campaigns] = await Promise.all([
