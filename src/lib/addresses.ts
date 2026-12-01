@@ -38,16 +38,29 @@ export const countryName = (code: string, locale: Locale = 'ar'): string => {
 /** «المنزل» إن سمّاه صاحبه، وإلا المدينة — البطاقة لا تبقى بلا عنوان */
 export const addressTitle = (a: Pick<SavedAddress, 'label' | 'city'>): string => a.label?.trim() || a.city;
 
+/**
+ * المبنى والطابق في جزء واحد بلغة الواجهة — «B7، الطابق 3» أو «B7, Floor 3». يُستعمل في السطر الواحد
+ * وفي ملء حقول الدفع، فلا يُكتب في عنوان طلب إنجليزي «الطابق» ولا الفاصلة العربية (PARITY-S1).
+ */
+export function buildingPart(a: Pick<SavedAddress, 'building' | 'floor'>, locale: Locale = 'ar'): string {
+  if (locale === 'en') return [a.building, a.floor ? `Floor ${a.floor}` : null].filter(Boolean).join(', ');
+  return [a.building, a.floor ? `الطابق ${a.floor}` : null].filter(Boolean).join('، ');
+}
+
+/** الحي ثم الشارع في جزء واحد — بالفاصلة العربية أو اللاتينية حسب لغة الواجهة */
+export function streetPart(a: Pick<SavedAddress, 'area' | 'street'>, locale: Locale = 'ar'): string {
+  return [a.area, a.street].filter(Boolean).join(locale === 'en' ? ', ' : '، ');
+}
+
 /** سطر واحد يُقرأ من الأعم إلى الأخص: البلد · المنطقة · المدينة · الحي · الشارع · المبنى */
 export function addressLine(a: SavedAddress, locale: Locale = 'ar'): string {
+  const building = buildingPart(a, locale);
   // بالإنجليزية: البلد والمنطقة من القائمة، وما كتبه صاحب العنوان كما هو
   if (locale === 'en') {
-    const building = [a.building, a.floor ? `Floor ${a.floor}` : null].filter(Boolean).join(', ');
     return [countryName(a.country, locale), regionName(a.country, a.region, locale), a.city, a.area, a.street, building || null]
       .filter(Boolean)
       .join(' · ');
   }
-  const building = [a.building, a.floor ? `الطابق ${a.floor}` : null].filter(Boolean).join('، ');
   return [countryName(a.country), a.region, a.city, a.area, a.street, building || null].filter(Boolean).join(' · ');
 }
 

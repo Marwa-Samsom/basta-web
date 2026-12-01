@@ -9,7 +9,7 @@ import { Crumbs } from '@/components/listing';
 import { ProductGrid } from '@/components/product-card';
 import { ProductReviews } from '@/components/product-reviews';
 import { pageCurrency } from '@/lib/currency-server';
-import { nameIn, translator, type Locale } from '@/lib/i18n';
+import { nameIn, textIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
 import { getProduct, getProductReviews, getShop, imageUrl, num, type ProductPage as Product } from '@/lib/storefront';
 import { ProductGallery, ProductSelection, VariantPicker, type GalleryImage } from '@/components/variant-picker';
@@ -105,7 +105,7 @@ export default async function ProductPage({ params }: Params) {
           breadcrumbJsonLd([
             { name: t('الرئيسية', 'Home'), path: '/' },
             { name: nameIn(locale, product.vendor), path: shopPath },
-            ...(category && categoryPath ? [{ name: category.nameAr, path: categoryPath }] : []),
+            ...(category && categoryPath ? [{ name: nameIn(locale, category), path: categoryPath }] : []),
             { name, path: `/p/${product.slug}` },
           ]),
         ]}
@@ -128,11 +128,9 @@ export default async function ProductPage({ params }: Params) {
         <div className="sd-pdp__info">
           <div className="sd-pdp__titles">
             <h1 className="sd-pdp__name">{name}</h1>
-            {name !== product.nameAr ? (
-              <p className="sd-pdp__en" dir="rtl" lang="ar">
-                {product.nameAr}
-              </p>
-            ) : product.nameEn ? (
+            {/* الاسم الإنجليزي تحت العنوان العربي يزيد معلومة (يُبحث به ويُكتب في الفاتورة)، والعربي تحت
+                الإنجليزي لا يزيد الزائر الإنجليزي شيئاً — فلا يظهر بالإنجليزية (PARITY-S4) */}
+            {locale !== 'en' && product.nameEn ? (
               <p className="sd-pdp__en" dir="ltr" lang="en">
                 {product.nameEn}
               </p>
@@ -165,7 +163,7 @@ export default async function ProductPage({ params }: Params) {
                 )}
               </p>
               <Link className="btn btn--secondary btn--sm" href={categoryPath ?? shopPath}>
-                {category ? t(`المزيد من «${category.nameAr}»`, `More from “${category.nameAr}”`) : t('منتجات المتجر', 'Shop products')}
+                {category ? t(`المزيد من «${category.nameAr}»`, `More from “${nameIn(locale, category)}”`) : t('منتجات المتجر', 'Shop products')}
               </Link>
             </div>
           ) : null}
@@ -175,7 +173,7 @@ export default async function ProductPage({ params }: Params) {
             actions={
               <>
                 <WishHeart productId={product.id} name={name} variant="pdp" />
-                <CompareToggle item={{ slug: product.slug, nameAr: product.nameAr, thumb }} />
+                <CompareToggle item={{ slug: product.slug, nameAr: product.nameAr, nameEn: product.nameEn, thumb }} />
               </>
             }
           />
@@ -183,11 +181,11 @@ export default async function ProductPage({ params }: Params) {
           <section className="sd-policy" aria-label={t('الشحن والإرجاع', 'Shipping and returns')}>
             <div className="sd-policy__row">
               <Icon name="truck" size={17} />
-              <p>{product.vendor.shippingPolicyAr ?? t('يحدّد البائع مدّة الشحن عند الطلب.', 'The seller sets the shipping time when you order.')}</p>
+              <p>{textIn(locale, product.vendor.shippingPolicyAr, product.vendor.shippingPolicyEn) ?? t('يحدّد البائع مدّة الشحن عند الطلب.', 'The seller sets the shipping time when you order.')}</p>
             </div>
             <div className="sd-policy__row">
               <Icon name="return" size={17} />
-              <p>{product.vendor.returnPolicyAr ?? t('سياسة الإرجاع العامة في بسطة تسري.', "Basta's general return policy applies.")}</p>
+              <p>{textIn(locale, product.vendor.returnPolicyAr, product.vendor.returnPolicyEn) ?? t('سياسة الإرجاع العامة في بسطة تسري.', "Basta's general return policy applies.")}</p>
             </div>
           </section>
 
@@ -221,8 +219,8 @@ export default async function ProductPage({ params }: Params) {
           <dl className="sd-specs">
             {product.attributes.map((a) => (
               <div key={a.attributeId} className="sd-specs__row">
-                <dt>{a.nameAr}</dt>
-                <dd>{a.valueAr ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'))}</dd>
+                <dt>{nameIn(locale, a)}</dt>
+                <dd>{textIn(locale, a.valueAr, a.valueEn) ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'))}</dd>
               </div>
             ))}
           </dl>

@@ -198,7 +198,7 @@ export default function AdminUsersPage() {
         </EmptyState>
       ) : (
         <div className="ac2-col">
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المستخدمون', 'Users')}>
             <table className="table ac2-users">
               <thead>
                 <tr>

@@ -8,8 +8,9 @@ import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { num, type Page, type ProductListItem, type VendorCategory } from '@/lib/catalog';
 import { useLocale, useT } from '@/components/locale';
-import type { Locale } from '@/lib/i18n';
+import { nameIn, type Locale } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
+import { ENGLISH_NAME_LETTERS, hasArabicLetters } from '@/lib/english-name';
 
 /** «فئة واحدة · فئتان · 3 فئات · 11 فئة» */
 function categoriesLabel(n: number, locale: Locale): string {
@@ -38,6 +39,26 @@ export default function VendorCategoriesPage() {
   const [draft, setDraft] = useState('');
   const [draftEn, setDraftEn] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string; nameEn: string } | null>(null);
+  /** الاسم الإنجليزي الناقص في «فئة جديدة» أو في إعادة التسمية — الحقل يُعلَّم والرسالة فوق */
+  const [missingEn, setMissingEn] = useState<'add' | 'rename' | null>(null);
+
+  /** الاسم الإنجليزي إلزامي — قرار صاحبة المشروع 27 نوفمبر 2026، والخادم يرفض غيابه برسالته */
+  const englishRequired = t('اكتب اسم الفئة بالإنجليزية.', 'Enter the category name in English.');
+
+  /**
+   * يمنع الإرسال بلا اسم إنجليزي أو باسم فيه حرف عربي (29 نوفمبر 2026)، ويقول السبب بدل زرّ معطّل صامت
+   */
+  function requireEnglish(value: string, where: 'add' | 'rename'): boolean {
+    const problem = !value.trim() ? englishRequired : hasArabicLetters(value) ? t(...ENGLISH_NAME_LETTERS) : null;
+    if (!problem) {
+      setMissingEn(null);
+      return true;
+    }
+    setNotice(null);
+    setError(problem);
+    setMissingEn(where);
+    return false;
+  }
 
   /** الفئات وعدد ما بلا فئة — معاً، فالرقمان من لحظة واحدة */
   const fetchAll = useCallback(
@@ -95,10 +116,11 @@ export default function VendorCategoriesPage() {
     const name = draft.trim();
     if (!name) return;
     const nameEn = draftEn.trim();
+    if (!requireEnglish(nameEn, 'add')) return;
     if (
       await run(
-        () => api('/vendor/categories', { method: 'POST', body: { nameAr: name, ...(nameEn ? { nameEn } : {}) } }),
-        t(`أُضيفت «${name}».`, `Added “${nameEn || name}”.`),
+        () => api('/vendor/categories', { method: 'POST', body: { nameAr: name, nameEn } }),
+        t(`أُضيفت «${name}».`, `Added “${nameEn}”.`),
       )
     ) {
       setDraft('');
@@ -109,7 +131,8 @@ export default function VendorCategoriesPage() {
   const rename = async (): Promise<void> => {
     if (!editing?.name.trim()) return;
     const { id, name, nameEn } = editing;
-    // الإنجليزي الفارغ يمحو ما كان — لا يبقى اسم قديم لا يراه البائع في الحقل
+    // الإنجليزي إلزامي: فارغاً لا يُرسل — والفئة القديمة بلا اسم إنجليزي تأخذه عند إعادة تسميتها
+    if (!requireEnglish(nameEn, 'rename')) return;
     if (await run(() => api(`/vendor/categories/${id}`, { method: 'PATCH', body: { nameAr: name.trim(), nameEn: nameEn.trim() } }), t('حُفظ الاسم.', 'Name saved.'))) {
       setEditing(null);
     }
@@ -129,13 +152,13 @@ export default function VendorCategoriesPage() {
       setError(
         t(
           `«${c.nameAr}» فيها ${num(c.productCount)} ${c.productCount === 1 ? 'منتج' : 'منتجات'} — انقلها إلى فئة أخرى من محرّر كل منتج قبل حذفها.`,
-          `“${c.nameAr}” has ${num(c.productCount, locale)} ${c.productCount === 1 ? 'product' : 'products'} — move ${c.productCount === 1 ? 'it' : 'them'} to another category from each product’s editor before deleting it.`,
+          `“${nameIn(locale, c)}” has ${num(c.productCount, locale)} ${c.productCount === 1 ? 'product' : 'products'} — move ${c.productCount === 1 ? 'it' : 'them'} to another category from each product’s editor before deleting it.`,
         ),
       );
       return;
     }
     const sure = await ask({
-      title: t(`تحذف فئة «${c.nameAr}»؟`, `Delete the “${c.nameAr}” category?`),
+      title: t(`تحذف فئة «${c.nameAr}»؟`, `Delete the “${nameIn(locale, c)}” category?`),
       body: t(
         'تختفي من صفحة متجرك ومن قائمة الفئات في محرّر المنتج. لا منتج فيها.',
         'It disappears from your shop page and from the category list in the product editor. It has no products.',
@@ -144,7 +167,7 @@ export default function VendorCategoriesPage() {
       danger: true,
     });
     if (!sure) return;
-    void run(() => api(`/vendor/categories/${c.id}`, { method: 'DELETE' }), t(`حُذفت «${c.nameAr}».`, `Deleted “${c.nameAr}”.`));
+    void run(() => api(`/vendor/categories/${c.id}`, { method: 'DELETE' }), t(`حُذفت «${c.nameAr}».`, `Deleted “${nameIn(locale, c)}”.`));
   };
 
   if (!items) {
@@ -184,29 +207,42 @@ export default function VendorCategoriesPage() {
           <label className="field__label" htmlFor="vc-new">
             {t('فئة جديدة', 'New category')}
           </label>
-          <div className="vp-newcat">
+          <div className="vp-newcat" data-order={locale === 'en' ? 'en-first' : undefined}>
             <ClearableInput
               id="vc-new"
-              className="field__control"
+              className="field__control vc-add__ar"
+              dir="rtl"
               maxLength={80}
-              placeholder={t('مثل: قمصان صيفية', 'e.g. Summer shirts')}
+              aria-label={locale === 'en' ? 'New category — Arabic name (required)' : undefined}
+              placeholder={t('مثل: قمصان صيفية', 'Arabic name, e.g. قمصان صيفية')}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
             <ClearableInput
-              className="field__control"
+              className="field__control vc-add__en"
               dir="ltr"
               maxLength={80}
-              aria-label={t('اسم الفئة بالإنجليزية — اختياري', 'Category name in English — optional')}
-              placeholder={t('بالإنجليزية (اختياري)', 'In English (optional)')}
+              aria-label={t('اسم الفئة بالإنجليزية — إلزامي', 'Category name in English — required')}
+              aria-required
+              aria-invalid={missingEn === 'add'}
+              placeholder={t('بالإنجليزية، مثل: Summer shirts', 'English name, e.g. Summer shirts')}
               value={draftEn}
-              onChange={(e) => setDraftEn(e.target.value)}
+              onChange={(e) => {
+                setDraftEn(e.target.value);
+                if (missingEn === 'add' && e.target.value.trim()) setMissingEn(null);
+              }}
             />
             <button type="submit" className="btn btn--primary" disabled={busy || !draft.trim()}>
               <Icon name="plus" size={16} />
               {t('أضف الفئة', 'Add category')}
             </button>
           </div>
+          <p className="field__hint">
+            {t(
+              'الاسمان إلزاميان: العربي، والإنجليزي الذي يراه المشتري حين يتصفّح الموقع بالإنجليزية.',
+              'Both names are required: the Arabic one, and the English one buyers see when browsing the site in English.',
+            )}
+          </p>
         </form>
       </section>
 
@@ -226,7 +262,7 @@ export default function VendorCategoriesPage() {
                   <button
                     type="button"
                     className="icon-btn icon-btn--sm vc-up"
-                    aria-label={t(`انقل «${c.nameAr}» للأعلى`, `Move “${c.nameAr}” up`)}
+                    aria-label={t(`انقل «${c.nameAr}» للأعلى`, `Move “${nameIn(locale, c)}” up`)}
                     disabled={busy || i === 0}
                     onClick={() => move(i, -1)}
                   >
@@ -235,7 +271,7 @@ export default function VendorCategoriesPage() {
                   <button
                     type="button"
                     className="icon-btn icon-btn--sm"
-                    aria-label={t(`انقل «${c.nameAr}» للأسفل`, `Move “${c.nameAr}” down`)}
+                    aria-label={t(`انقل «${c.nameAr}» للأسفل`, `Move “${nameIn(locale, c)}” down`)}
                     disabled={busy || i === items.length - 1}
                     onClick={() => move(i, 1)}
                   >
@@ -253,7 +289,7 @@ export default function VendorCategoriesPage() {
                   >
                     <ClearableInput
                       className="field__control"
-                      aria-label={t(`الاسم الجديد لـ«${c.nameAr}»`, `New name for “${c.nameAr}”`)}
+                      aria-label={t(`الاسم الجديد لـ«${c.nameAr}»`, `New Arabic name for “${nameIn(locale, c)}”`)}
                       // يظهر الحقل بضغط البائع على «أعد التسمية» — فالتركيز فيه متوقَّع
                       autoFocus
                       maxLength={80}
@@ -266,11 +302,16 @@ export default function VendorCategoriesPage() {
                     <ClearableInput
                       className="field__control"
                       dir="ltr"
-                      aria-label={t(`الاسم الإنجليزي لـ«${c.nameAr}»`, `English name for “${c.nameAr}”`)}
-                      placeholder={t('بالإنجليزية (اختياري)', 'In English (optional)')}
+                      aria-label={t(`الاسم الإنجليزي لـ«${c.nameAr}»`, `English name for “${nameIn(locale, c)}”`)}
+                      aria-required
+                      aria-invalid={missingEn === 'rename'}
+                      placeholder={t('بالإنجليزية (إلزامي)', 'English name (required)')}
                       maxLength={80}
                       value={editing.nameEn}
-                      onChange={(e) => setEditing({ ...editing, nameEn: e.target.value })}
+                      onChange={(e) => {
+                        setEditing({ ...editing, nameEn: e.target.value });
+                        if (missingEn === 'rename' && e.target.value.trim()) setMissingEn(null);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') setEditing(null);
                       }}
@@ -284,12 +325,20 @@ export default function VendorCategoriesPage() {
                   </form>
                 ) : (
                   <span className="vc-name">
-                    <span className="vc-name__text">{c.nameAr}</span>
-                    {c.nameEn ? (
-                      <bdi className="vc-name__en" dir="ltr">
+                    {/* الاسم بلغة اللوحة أولاً، والآخر تحته إن كُتب (PARITY-V9) */}
+                    <span className="vc-name__text">{nameIn(locale, c)}</span>
+                    {locale === 'en' && c.nameEn ? (
+                      <bdi className="vc-name__en" dir="rtl" lang="ar">
+                        {c.nameAr}
+                      </bdi>
+                    ) : c.nameEn ? (
+                      <bdi className="vc-name__en" dir="ltr" lang="en">
                         {c.nameEn}
                       </bdi>
-                    ) : null}
+                    ) : (
+                      // فئة قديمة قبل 27 نوفمبر 2026 — اسمها الإنجليزي يُطلب عند إعادة تسميتها
+                      <span className="vc-name__en">{t('بلا اسم إنجليزي — أضفه بـ«أعد التسمية»', 'No English name — add it with “Rename”')}</span>
+                    )}
                     <Link className="vc-count" href={`/vendor/products?category=${c.id}`}>
                       {c.productCount === 0 ? (
                         t('لا منتجات', 'No products')
@@ -309,14 +358,17 @@ export default function VendorCategoriesPage() {
                       type="button"
                       className="btn btn--secondary btn--sm"
                       disabled={busy}
-                      onClick={() => setEditing({ id: c.id, name: c.nameAr, nameEn: c.nameEn ?? '' })}
+                      onClick={() => {
+                        setEditing({ id: c.id, name: c.nameAr, nameEn: c.nameEn ?? '' });
+                        setMissingEn(null);
+                      }}
                     >
                       {t('أعد التسمية', 'Rename')}
                     </button>
                     <button
                       type="button"
                       className="icon-btn icon-btn--sm"
-                      aria-label={t(`احذف «${c.nameAr}»`, `Delete “${c.nameAr}”`)}
+                      aria-label={t(`احذف «${c.nameAr}»`, `Delete “${nameIn(locale, c)}”`)}
                       disabled={busy}
                       onClick={() => void remove(c)}
                     >

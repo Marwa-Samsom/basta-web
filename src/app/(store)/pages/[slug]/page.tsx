@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Icon } from '@/components/icons';
-import { intlLocale, translator, type Locale } from '@/lib/i18n';
+import { formatDate, textIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
 import { getPage } from '@/lib/storefront';
 
@@ -8,14 +8,14 @@ import { getPage } from '@/lib/storefront';
 function formatUpdated(iso: string, locale: Locale): string | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+  return formatDate(locale, date, 'date');
 }
 
 /** ST-30 — صفحة محتوى من AD-18. مكوّن خادم، والنص يُعرض بفقراته كما كُتب */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const page = await getPage((await params).slug);
+  const [page, locale] = await Promise.all([getPage((await params).slug), pageLocale()]);
   // «· بسطة» يضيفه قالب العنوان في app/layout.tsx
-  return { title: page.titleAr };
+  return { title: textIn(locale, page.titleAr, page.titleEn) };
 }
 
 export default async function ContentPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -26,7 +26,7 @@ export default async function ContentPage({ params }: { params: Promise<{ slug: 
   return (
     <div className="ac-page">
       <article className="ac-page__article">
-        <h1 className="ac-page__title">{page.titleAr}</h1>
+        <h1 className="ac-page__title">{textIn(locale, page.titleAr, page.titleEn)}</h1>
         {updated ? (
           <p className="ac-page__updated">
             <Icon name="clock" size={14} />
@@ -36,7 +36,8 @@ export default async function ContentPage({ params }: { params: Promise<{ slug: 
           </p>
         ) : null}
         <div className="ac-prose">
-          {page.bodyAr
+          {/* النصّ بالإنجليزية إن كتبته الإدارة، وإلا العربي (27 نوفمبر 2026) */}
+          {textIn(locale, page.bodyAr, page.bodyEn)
             .split(/\n{2,}/)
             .filter((p) => p.trim())
             .map((p, i) => (

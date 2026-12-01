@@ -43,8 +43,11 @@ export interface ProductAttribute {
   attributeId: string;
   code: string;
   nameAr: string;
+  nameEn?: string | null;
   valueId: string | null;
   valueAr: string | null;
+  /** قيمة القائمة الإنجليزية، أو نصّ المواصفة الإنجليزي (valueTextEn) */
+  valueEn?: string | null;
   number: string | null;
   boolean: boolean | null;
 }
@@ -72,7 +75,7 @@ export interface ProductDetail {
   descriptionAr: string | null;
   descriptionEn: string | null;
   /** فئة من فئات المتجر — null بلا فئة */
-  vendorCategory: { id: string; nameAr: string } | null;
+  vendorCategory: { id: string; nameAr: string; nameEn?: string | null } | null;
   brandId: string | null;
   hasVariants: boolean;
   currency: string;
@@ -91,7 +94,7 @@ export interface ProductListItem {
   nameAr: string;
   nameEn: string | null;
   status: ProductStatus;
-  vendorCategory: { id: string; nameAr: string } | null;
+  vendorCategory: { id: string; nameAr: string; nameEn?: string | null } | null;
   variantCount: number;
   priceFrom: Price | null;
   priceTo: Price | null;
@@ -135,11 +138,12 @@ export interface Attribute {
   attributeId: string;
   code: string;
   nameAr: string;
+  nameEn?: string | null;
   inputType: 'select' | 'text' | 'number' | 'boolean';
   isVariantAxis: boolean;
   /** أرشفتها الإدارة: لا تُعرض لمنتج لا يستعملها */
   archived: boolean;
-  values: { id: string; valueAr: string; hexColor: string | null }[];
+  values: { id: string; valueAr: string; valueEn?: string | null; hexColor: string | null }[];
 }
 
 /** §9 — التسميات والنبرة واحدة في كل شاشة تعرض حالة منتج */

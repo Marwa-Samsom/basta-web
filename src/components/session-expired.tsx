@@ -14,7 +14,29 @@ import { withNext } from '@/lib/safe-path';
  * الصفحات التي لا تعمل بلا حساب. خارجها (الرئيسية، المنتج، البحث) تسقط الجلسة بصمت ويصير
  * الرأس «ادخل» — من يتصفّح لا يُنتزع إلى نموذج الدخول لأن جرس الإشعارات سأل فرُفض.
  */
-const NEEDS_ACCOUNT = ['/account', '/checkout', '/orders/', '/vendor', '/admin'];
+export const SESSION_EXPIRED_FLAG = 'basta.session-expired';
+
+/**
+ * صفحة الدخول تعرض التنبيه مرة واحدة فقط (SYS-087): تقرأ العلامة في حالتها الأولى ثم تمحوها
+ * بعد الرسم — القراءة لا تمحو لأن الوضع الصارم يستدعي مُهيِّئ الحالة مرتين.
+ */
+export function peekSessionExpiredFlag(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage.getItem(SESSION_EXPIRED_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearSessionExpiredFlag(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_EXPIRED_FLAG);
+  } catch {
+    /* تخزين محجوب: لا علامة أصلاً */
+  }
+}
+
+const NEEDS_ACCOUNT =['/account', '/checkout', '/orders/', '/vendor', '/admin'];
 
 export function SessionExpiredRedirect() {
   const router = useRouter();
@@ -23,6 +45,12 @@ export function SessionExpiredRedirect() {
   useEffect(() => {
     const onExpired = () => {
       if (!NEEDS_ACCOUNT.some((p) => pathname === p || pathname.startsWith(p.endsWith('/') ? p : `${p}/`))) return;
+      // علامة لمرة واحدة تقرؤها صفحة الدخول فتقول «انتهت جلستك» — لا في الرابط كي لا تبقى بعد التحديث أو تُشارَك
+      try {
+        window.sessionStorage.setItem(SESSION_EXPIRED_FLAG, '1');
+      } catch {
+        /* تخزين محجوب: يصل إلى الدخول بلا التنبيه */
+      }
       router.replace(withNext('/login', `${pathname}${window.location.search}`));
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);

@@ -9,7 +9,7 @@ import { TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { DISPUTES, counted } from '@/lib/arabic-count';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn } from '@/lib/i18n';
 import { DISPUTE_REASONS, DISPUTE_REASONS_EN, DISPUTE_STATUS, DISPUTE_STATUS_EN, ROLE_LABEL, ROLE_LABEL_EN, labelOf, when } from '@/lib/orders';
 
 interface Row {
@@ -17,7 +17,7 @@ interface Row {
   reasonCode: string;
   status: string;
   createdAt: string;
-  subOrder: { id: string; subOrderNumber: string; vendor: { nameAr: string }; order: { orderNumber: string } };
+  subOrder: { id: string; subOrderNumber: string; vendor: { nameAr: string; nameEn?: string | null }; order: { orderNumber: string } };
   _count: { messages: number };
 }
 
@@ -27,7 +27,7 @@ interface Thread {
   reasonCode: string;
   resolution: string | null;
   messages: { id: string; senderRole: string; body: string; createdAt: string }[];
-  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string }; order: { orderNumber: string } };
+  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string; nameEn?: string | null }; order: { orderNumber: string } };
 }
 
 /** المشتري في طرف، والمتجر في الطرف المقابل، والإدارة في الوسط — كما في التصميم */
@@ -112,7 +112,7 @@ export default function AdminDisputesPage() {
                     <span className="ao-ditem__reason">{disputeReasons[d.reasonCode] ?? d.reasonCode}</span>
                     <span className="ao-ditem__meta">
                       {live ? <span className="badge badge--danger">{t('رصيد مجمَّد', 'Balance frozen')}</span> : null}
-                      <span>{d.subOrder.vendor.nameAr}</span>
+                      <span>{nameIn(locale, d.subOrder.vendor)}</span>
                       <span>
                         <span className="num">{d._count.messages}</span> {t('رسالة', d._count.messages === 1 ? 'message' : 'messages')}
                       </span>
@@ -159,7 +159,7 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
         <span className="ao-dsum__no num">{data.subOrder.subOrderNumber}</span>
         <h2 className="ao-dsum__reason">{disputeReasons[data.reasonCode] ?? data.reasonCode}</h2>
         <span className="ao-dsum__who">
-          {t('ضدّ', 'Against')} {data.subOrder.vendor.nameAr} · {t('الطلب', 'Order')} <span className="num">{data.subOrder.order.orderNumber}</span>
+          {t('ضدّ', 'Against')} {nameIn(locale, data.subOrder.vendor)} · {t('الطلب', 'Order')} <span className="num">{data.subOrder.order.orderNumber}</span>
         </span>
         <div className="ao-facts">
           <span className="ao-fact">

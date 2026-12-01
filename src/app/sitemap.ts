@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { API_BASE } from '@/lib/storefront';
+import { mockFetch } from '@/mock/fetch';
 import { SITE_URL } from '@/lib/seo';
 
 interface SitemapData {
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // الفشل يُرمى لا يُستبدل بخريطة فارغة: الفارغة تُخزَّن ساعة فيظنّ المحرّك أن الموقع خلا
-  const res = await fetch(`${API_BASE}/storefront/sitemap`, { next: { revalidate: 3600 } });
+  const res = await mockFetch(`${API_BASE}/storefront/sitemap`);
   if (!res.ok) throw new Error(`تعذّر جلب خريطة الموقع: ${res.status}`);
   const data = (await res.json()) as SitemapData;
   const at = (p: string) => `${SITE_URL}${p}`;

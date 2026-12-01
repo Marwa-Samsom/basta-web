@@ -9,7 +9,7 @@ import { Alert } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { ORDERS, counted } from '@/lib/arabic-count';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn } from '@/lib/i18n';
 import { PARENT_STATUS, PARENT_STATUS_EN, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import {
   historyReason,
@@ -37,7 +37,7 @@ interface Row {
     id: string;
     subOrderNumber: string;
     status: string;
-    vendor: { nameAr: string };
+    vendor: { nameAr: string; nameEn?: string | null };
     /** موعد انقضاء مهلة القبول — للفرعي الذي ينتظر البائع وحده */
     acceptBy: string | null;
     /** أقل من 12 ساعة على الانقضاء — ما تعدّه بطاقة اللوحة */
@@ -167,7 +167,7 @@ function OrdersInner() {
           {t('وسّع التصفية أو ابحث برقم آخر.', 'Widen the filter or search for another number.')}
         </Empty>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الطلبات', 'Orders')}>
           <table className="table ao-table">
             <thead>
               <tr>
@@ -192,13 +192,13 @@ function OrdersInner() {
                       <td data-label={t('العميل', 'Customer')}>
                         <span className="ao-stack">
                           <span className="ao-strong">{o.customer?.fullName ?? o.guestEmail ?? t('ضيف', 'Guest')}</span>
-                          <span className="ao-stack__sub">{o.subOrders.map((s) => s.vendor.nameAr).join(t('، ', ', '))}</span>
+                          <span className="ao-stack__sub">{o.subOrders.map((s) => nameIn(locale, s.vendor)).join(t('، ', ', '))}</span>
                           {o.subOrders
                             .filter((s) => s.acceptanceDue && s.acceptBy)
                             .map((s) => (
                               <span key={s.id} className="ao-stack__sub ao-due">
                                 <Icon name="clock" size={12} />
-                                {s.vendor.nameAr}: {t('يُلغى آلياً', 'auto-cancels')} <span className="num">{when(s.acceptBy!, locale)}</span>
+                                {nameIn(locale, s.vendor)}: {t('يُلغى آلياً', 'auto-cancels')} <span className="num">{when(s.acceptBy!, locale)}</span>
                               </span>
                             ))}
                         </span>
@@ -271,7 +271,7 @@ function OrderDetail({ number, onChange }: { number: string; onChange: () => voi
                   <Icon name="store" size={15} />
                 </span>
                 <span className="ao-shop__text">
-                  <span className="ao-shop__name">{s.vendor.nameAr}</span>
+                  <span className="ao-shop__name">{nameIn(locale, s.vendor)}</span>
                   <span className="ao-shop__sub num">{s.number}</span>
                 </span>
               </span>

@@ -15,6 +15,7 @@ import {
   type SavedAddress,
 } from '@/lib/addresses';
 import type { Translate } from '@/lib/i18n';
+import { toLatinDigits } from '@/lib/digits';
 import { useReturnTick } from '@/lib/fresh';
 
 const PHONE = /^\+?[0-9 ]{7,20}$/;
@@ -71,7 +72,8 @@ type Errors = Partial<Record<keyof FormState, string>>;
 function validate(f: FormState, t: Translate): Errors {
   const e: Errors = {};
   if (f.recipientName.trim().length < 2) e.recipientName = t('اكتب اسم من يستلم الطلب.', 'Enter the name of the person receiving the order.');
-  if (!PHONE.test(f.phone.trim()))
+  // الأرقام العربية تُوحَّد قبل الفحص كما في الخادم ونموذج الدفع: «+٩٦٢…» كان يُرفض هنا وحده (AUTH-069)
+  if (!PHONE.test(toLatinDigits(f.phone.trim())))
     e.phone = t('رقم الهاتف غير مكتمل — أرقام فقط، مثل +962 79 123 4567.', 'The phone number is incomplete — digits only, like +962 79 123 4567.');
   if (!f.region.trim()) e.region = t('اكتب المحافظة أو المنطقة.', 'Choose the governorate or region.');
   if (!f.city.trim()) e.city = t('اكتب المدينة.', 'Enter the city.');

@@ -230,7 +230,7 @@ function Attributes() {
         </EmptyState>
       ) : (
         <div className="ac2-col">
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الخصائص', 'Attributes')}>
             <table className="table">
               <thead>
                 <tr>

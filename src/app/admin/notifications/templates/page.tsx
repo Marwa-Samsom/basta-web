@@ -123,7 +123,7 @@ export default function AdminNotificationsPage() {
             )}
           </span>
         </header>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('قوالب الإشعارات', 'Notification templates')}>
           <table className="table ac2-matrix">
             <thead>
               <tr>

@@ -7,12 +7,13 @@ import { LatestProducts } from '@/components/latest-products';
 import { ProductGrid } from '@/components/product-card';
 import { RecentSection } from '@/components/recent';
 import { EmptyState } from '@/components/ui';
+import { PromoStrip } from '@/components/promo-strip';
 import { HeroBanners, type HeroSlide } from '@/components/hero-banners';
 import { pageCurrency } from '@/lib/currency-server';
-import { intlLocale, nameIn, translator, type Locale } from '@/lib/i18n';
+import { formatDate, nameIn, textIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
 import { internalPath } from '@/lib/safe-path';
-import { getBanners, getCampaigns, getFeatured, getShops, imageUrl, listProducts, type Campaign } from '@/lib/storefront';
+import { getBanners, getCampaigns, getFeatured, getShops, imageUrl, listProducts, type Campaign, type ShopCard } from '@/lib/storefront';
 
 /**
  * يُصيَّر عند الطلب لا وقت البناء: البناء لا يعتمد على خادم API حيّ (المرحلة 12).
@@ -26,8 +27,7 @@ export const dynamic = 'force-dynamic';
  */
 const SHOP_TILES = 6;
 
-const endDate = (iso: string, locale: Locale) =>
-  new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long' }).format(new Date(iso));
+const endDate = (iso: string, locale: Locale) => formatDate(locale, iso, 'dayMonth');
 
 /**
  * حملة جارية (AD-17): اسمها وموعد انتهائها، والكوبون المُعلَن إن كان صالحاً
@@ -40,7 +40,7 @@ function CampaignSection({ campaign, locale }: { campaign: Campaign; locale: Loc
     <section className="sd-section sd-campaign" aria-labelledby={titleId}>
       <div className="sd-section__head">
         <h2 id={titleId} className="sd-section__title">
-          {campaign.nameAr}
+          {nameIn(locale, campaign)}
         </h2>
         <span className="sd-section__note">
           {t('حتى', 'Until')} <time dateTime={campaign.endsAt}>{endDate(campaign.endsAt, locale)}</time>
@@ -54,6 +54,10 @@ function CampaignSection({ campaign, locale }: { campaign: Campaign; locale: Loc
             </span>
           </span>
         ) : null}
+        {/* صفحة الحملة: منتجاتها وكوبونات المتاجر المشاركة (21 نوفمبر 2026) */}
+        <Link href={`/campaigns/${campaign.id}`} className="sd-section__link">
+          {t('كل العروض', 'All offers')}
+        </Link>
       </div>
       <ProductGrid products={campaign.products} locale={locale} />
     </section>
@@ -67,24 +71,27 @@ function CampaignSection({ campaign, locale }: { campaign: Campaign; locale: Loc
 export default async function HomePage() {
   const [currency, locale] = await Promise.all([pageCurrency(), pageLocale()]);
   const t = translator(locale);
+  const section = <T,>(_name: string, run: () => Promise<T>, fallback: T): Promise<T> => run().catch(() => fallback);
+  // كل قسم بحارسه: فشل جلبه يُسقطه وحده لا الصفحة. «وصل حديثاً» كان بلا حارس فيُسقط فشلُه الرئيسية
+  // كلها إلى «حدث خلل غير متوقّع» (DISC-010) — بلا بياناته يغيب القسم
   const [shopsPage, latest, banners, middleBanners, featured, campaigns] = await Promise.all([
-    getShops().catch(() => ({ items: [] })),
-    listProducts({ sort: 'newest', pageSize: '12' }, currency, locale),
-    getBanners('home_hero'),
+    section<{ items: ShopCard[] }>('shops', () => getShops(), { items: [] }),
+    section('latest', () => listProducts({ sort: 'newest', pageSize: '12' }, currency, locale), null),
+    section('banners', () => getBanners('home_hero'), []),
     // «وسط الرئيسية» كان موضعاً في اللوحة لا يُعرض في أي صفحة (ACFG-052)
-    getBanners('home_middle'),
-    getFeatured(currency, locale),
-    getCampaigns(currency, locale),
+    section('banners', () => getBanners('home_middle'), []),
+    section('featured', () => getFeatured(currency, locale), []),
+    section('campaigns', () => getCampaigns(currency, locale), []),
   ]);
 
   // رابط محفوظ قبل تشديد التحقق قد يكون `//موقع-آخر` — يُعاد فحصه عند العرض
   const slideOf = (b: (typeof banners)[number]): HeroSlide | null => {
     const src = imageUrl(b.imageUrl);
-    return src ? { id: b.id, title: b.titleAr, href: internalPath(b.linkUrl), src } : null;
+    return src ? { id: b.id, title: textIn(locale, b.titleAr, b.titleEn), href: internalPath(b.linkUrl), src } : null;
   };
   const heroSlides = banners.map(slideOf).filter((s): s is HeroSlide => s !== null);
   const promos = middleBanners.map(slideOf).filter((s): s is HeroSlide => s !== null);
-  const isEmpty = latest.items.length === 0;
+  const isEmpty = latest !== null && latest.items.length === 0;
   const tiles = shopsPage.items.slice(0, SHOP_TILES);
   const topCampaigns = campaigns.filter((c) => c.placement === 'home_top');
   const middleCampaigns = campaigns.filter((c) => c.placement === 'home_middle');
@@ -120,8 +127,13 @@ export default async function HomePage() {
           <div className="sd-tiles">
             {tiles.map((c) => (
               <Link key={c.id} href={`/s/${encodeURIComponent(c.slug)}`} className="sd-tile">
-                <span className="sd-tile__icon" aria-hidden>
-                  <Icon name="store" size={21} />
+                <span className="sd-tile__icon" aria-hidden data-filled={c.logoUrl ? true : undefined}>
+                  {c.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={imageUrl(c.logoUrl) ?? ''} alt="" width={44} height={44} loading="lazy" />
+                  ) : (
+                    <Icon name="store" size={21} />
+                  )}
                 </span>
                 <span className="sd-tile__label">{nameIn(locale, c)}</span>
               </Link>
@@ -148,50 +160,36 @@ export default async function HomePage() {
       {/* ST-24 — من تخزين هذا الجهاز، يُرسم في المتصفّح ولا يظهر إن لم يُشاهَد شيء */}
       <RecentSection />
 
-      {promos.length > 0 ? (
-        <section className="sd-section sd-promo" aria-label={t('عروض', 'Offers')}>
-          {promos.map((p) => {
-            // eslint-disable-next-line @next/next/no-img-element
-            const img = <img src={p.src} alt={p.title ?? t('عرض', 'Offer')} />;
-            return p.href ? (
-              <Link key={p.id} href={p.href} className="sd-promo__item">
-                {img}
-              </Link>
-            ) : (
-              <div key={p.id} className="sd-promo__item">
-                {img}
-              </div>
-            );
-          })}
-        </section>
-      ) : null}
+      {promos.length > 0 ? <PromoStrip promos={promos} /> : null}
 
       {middleCampaigns.map((c) => (
         <CampaignSection key={c.id} campaign={c} locale={locale} />
       ))}
 
-      <section className="sd-section" aria-labelledby="sd-latest-title">
-        <div className="sd-section__head">
-          <h2 id="sd-latest-title" className="sd-section__title">
-            {t('وصل حديثاً', 'New arrivals')}
-          </h2>
-        </div>
-        {!isEmpty ? (
-          <LatestProducts first={latest} currency={currency} />
-        ) : (
-          <EmptyState
-            icon="store"
-            title={t('لا منتجات لعرضها', 'No products to show')}
-            actions={
-              <Link className="btn btn--secondary" href="/vendor/register">
-                {t('افتح متجرك', 'Open your shop')}
-              </Link>
-            }
-          >
-            {t('لا منتجات منشورة بعد. أول البائعين يجهّزون متاجرهم الآن.', 'No published products yet. The first sellers are setting up their shops now.')}
-          </EmptyState>
-        )}
-      </section>
+      {latest === null ? null : (
+        <section className="sd-section" aria-labelledby="sd-latest-title">
+          <div className="sd-section__head">
+            <h2 id="sd-latest-title" className="sd-section__title">
+              {t('وصل حديثاً', 'New arrivals')}
+            </h2>
+          </div>
+          {!isEmpty ? (
+            <LatestProducts first={latest} currency={currency} />
+          ) : (
+            <EmptyState
+              icon="store"
+              title={t('لا منتجات لعرضها', 'No products to show')}
+              actions={
+                <Link className="btn btn--secondary" href="/vendor/register">
+                  {t('افتح متجرك', 'Open your shop')}
+                </Link>
+              }
+            >
+              {t('لا منتجات منشورة بعد. أول البائعين يجهّزون متاجرهم الآن.', 'No published products yet. The first sellers are setting up their shops now.')}
+            </EmptyState>
+          )}
+        </section>
+      )}
 
       <CompareBar />
       {/* SH-08 — لا يُرسم إلا حين يعرض المتصفّح التثبيت */}

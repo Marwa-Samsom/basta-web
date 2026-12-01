@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { intlLocale, type Locale } from '@/lib/i18n';
+import { formatDate, type Locale } from '@/lib/i18n';
 import { minorUnitDigits } from '@/lib/money';
 
 export interface TransferInstructionsView {
@@ -17,7 +17,7 @@ export interface TransferInstructionsView {
 }
 
 const deadline = (iso: string, locale: Locale): string =>
-  new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'full', timeStyle: 'short' }).format(new Date(iso));
+  formatDate(locale, iso, 'fullDateTime');
 
 /** سطر يُنسخ بضغطة — المبلغ والاسم المستعار والآيبان ورقم الطلب تُلصق في تطبيق البنك كما هي */
 function CopyRow({ label, value, hint, latin = true }: { label: string; value: string; hint?: string; latin?: boolean }) {

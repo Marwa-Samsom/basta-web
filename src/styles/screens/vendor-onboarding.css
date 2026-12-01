@@ -1137,3 +1137,71 @@
   .vo-spin,
   .vo-bar::after { animation: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   VD-05 · الشعار والغلاف (VON-064). الشعار مربّع والغلاف 16:5 كحوار القصّ، والمعاينة
+   الحيّة ترسمهما في مكان الأيقونة والغلاف الفارغ.
+   --------------------------------------------------------------------------- */
+.vo-brand { display: grid; grid-template-columns: auto 1fr; gap: var(--space-5); align-items: start; }
+/* زرّا «ارفع الشعار» و«ارفع الغلاف» على خط واحد تحت مربّعين مختلفي الارتفاع (30 نوفمبر 2026) */
+.vo-brand { align-items: stretch; }
+.vo-brand__field { grid-template-rows: auto 1fr auto; align-content: start; }
+.vo-brand__field > .vo-brand__box { align-self: start; }
+.vo-brand__field { display: grid; gap: var(--space-2); min-width: 0; }
+.vo-brand__label { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-semi); color: var(--text-strong); }
+.vo-brand__ratio { font-size: var(--text-2xs); font-weight: var(--weight-normal); color: var(--text-faint); }
+.vo-brand__box {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--text-faint);
+}
+.vo-brand__box[data-filled] { border-style: solid; border-color: var(--border-default); }
+.vo-brand__field[data-kind='logo'] .vo-brand__box { inline-size: 112px; aspect-ratio: 1; }
+.vo-brand__field[data-kind='cover'] .vo-brand__box { inline-size: 100%; aspect-ratio: 16 / 5; }
+.vo-brand__box img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.vo-brand__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vo-brand__error { font-size: var(--text-xs); color: var(--danger-text); line-height: var(--leading-normal); }
+
+.vo-preview__cover { overflow: hidden; }
+.vo-preview__cover img,
+.vo-preview__logo img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.vo-preview__logo[data-filled] { overflow: hidden; }
+
+@media (max-width: 640px) {
+  .vo-brand { grid-template-columns: 1fr; }
+}
+
+/* حوار القصّ — مكوّن 30 */
+.crop-dialog { inline-size: min(560px, calc(100% - 2 * var(--space-4))); }
+.crop-dialog__body { display: grid; gap: var(--space-3); }
+.crop-dialog__hint { font-size: var(--text-sm); color: var(--text-muted); }
+.crop-dialog__frame {
+  position: relative;
+  overflow: hidden;
+  justify-self: center;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.crop-dialog__frame:active { cursor: grabbing; }
+.crop-dialog__frame:focus-visible { outline-width: 3px; }
+.crop-dialog__frame[data-kind='logo'] { inline-size: min(280px, 100%); aspect-ratio: 1; }
+.crop-dialog__frame[data-kind='cover'] { inline-size: min(480px, 100%); aspect-ratio: 16 / 5; }
+.crop-dialog__frame img { position: absolute; top: 50%; left: 50%; max-inline-size: none; pointer-events: none; }
+.crop-dialog__zoom,
+.crop-dialog__out { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); }
+.crop-dialog__zoom input[type='range'] { flex: 1; min-inline-size: 120px; accent-color: var(--brand); }
+.crop-dialog__label { font-weight: var(--weight-semi); color: var(--text-strong); }
+.crop-dialog__value { min-inline-size: 52px; text-align: center; color: var(--text-strong); }
+.crop-dialog__warn { margin-inline-start: auto; font-size: var(--text-2xs); }
+.crop-dialog__warn[data-tone='success'] { color: var(--success-text); }
+.crop-dialog__warn[data-tone='warning'] { color: var(--warning-text); }
+.crop-dialog__warn[data-tone='danger'] { color: var(--danger-text); margin-inline-start: 0; }

@@ -4,8 +4,9 @@ import { Icon } from '@/components/icons';
 import { Crumbs, Listing, hasFilters } from '@/components/listing';
 import { EmptyState } from '@/components/ui';
 import { pageCurrency } from '@/lib/currency-server';
+import { nameIn } from '@/lib/i18n';
 import { pageLocale, serverT } from '@/lib/i18n-server';
-import { getShops, listParams, listProducts } from '@/lib/storefront';
+import { getShops, imageUrl, listParams, listProducts } from '@/lib/storefront';
 
 type Props = { searchParams: Promise<Record<string, string | undefined>> };
 
@@ -50,6 +51,21 @@ export default async function SearchPage({ searchParams }: Props) {
       <div className="sd-noresults">
         <section className="sd-noresults__card">
           <h1 className="sd-noresults__title">{t(`لا نتائج لـ «${q}»`, `No results for “${q}”`)}</h1>
+          {/* أقرب الأسماء الموجودة — «geh» ← ghazza (29 نوفمبر 2026). كل اسم رابط يبحث به */}
+          {result.didYouMean?.length ? (
+            <p className="sd-noresults__dym">
+              {t('هل تقصد: ', 'Did you mean: ')}
+              {result.didYouMean.map((name, i) => (
+                <span key={name}>
+                  {i > 0 ? t('، ', ', ') : null}
+                  <Link href={`/search?q=${encodeURIComponent(name)}`} className="sd-noresults__dym-link">
+                    {name}
+                  </Link>
+                </span>
+              ))}
+              {t('؟', '?')}
+            </p>
+          ) : null}
           <p className="sd-noresults__body">{t('جرّب كلمات أقل أو تحقّق من الإملاء.', 'Try fewer words or check the spelling.')}</p>
           <ul className="sd-noresults__tips">
             <li>
@@ -76,10 +92,15 @@ export default async function SearchPage({ searchParams }: Props) {
             <div className="sd-tiles">
               {shops.map((c) => (
                 <Link key={c.id} href={`/s/${encodeURIComponent(c.slug)}`} className="sd-tile">
-                  <span className="sd-tile__icon" aria-hidden>
-                    <Icon name="store" size={19} />
+                  <span className="sd-tile__icon" aria-hidden data-filled={c.logoUrl ? true : undefined}>
+                    {c.logoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imageUrl(c.logoUrl) ?? ''} alt="" width={44} height={44} loading="lazy" />
+                    ) : (
+                      <Icon name="store" size={19} />
+                    )}
                   </span>
-                  <span className="sd-tile__label">{c.nameAr}</span>
+                  <span className="sd-tile__label">{nameIn(locale, c)}</span>
                 </Link>
               ))}
             </div>

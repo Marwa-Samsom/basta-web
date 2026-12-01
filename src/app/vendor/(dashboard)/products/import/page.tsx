@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { api, apiBase, ApiError, session } from '@/lib/api';
+import { api, apiBlob, ApiError } from '@/lib/api';
 import { Icon } from '@/components/icons';
 import { num } from '@/lib/catalog';
 import { useLocale, useT } from '@/components/locale';
@@ -26,34 +26,56 @@ interface ImportReport {
   rejected: RejectedLine[];
 }
 
-/** دليل الأعمدة — بأسماء رؤوس القالب كما يقرؤها الخادم (import-plan) */
-const COLUMN_GUIDE: readonly { col: string; desc: string; en: string }[] = [
+/**
+ * دليل الأعمدة — بأسماء رؤوس القالب كما يقرؤها الخادم (import-plan). `colEn` الرأس الإنجليزي الذي يقبله
+ * الخادم بدل العربي (IMPORT_COLUMNS aliases) — يُعرض في الدليل الإنجليزي (PARITY-V8).
+ */
+const COLUMN_GUIDE: readonly { col: string; colEn: string; desc: string; en: string }[] = [
   {
     col: 'رمز_المنتج',
+    colEn: 'product_ref',
     desc: 'يجمع متغيّرات المنتج الواحد: أسطر بالرمز نفسه تصير منتجاً واحداً بعدّة متغيّرات.',
     en: 'Groups the variants of one product: rows with the same code become one product with several variants.',
   },
   {
     col: 'SKU',
+    colEn: 'sku',
     desc: 'رمز المتغيّر. SKU موجود يُحدَّث سعره وكميته، والجديد يُنشأ مسوّدة.',
     en: 'The variant code. An existing SKU gets its price and quantity updated; a new one is created as a draft.',
   },
   {
+    // الاسم الإنجليزي إلزامي منذ 27 نوفمبر 2026 — السطر بلاه يُرفض وحده
+    col: 'الاسم_عربي · الاسم_إنجليزي',
+    colEn: 'name_ar · name_en',
+    desc: 'إلزاميان — اسم المنتج بالعربية وبالإنجليزية، حرفان على الأقل لكلٍّ منهما.',
+    en: 'Both required — the product name in Arabic and in English, at least 2 characters each.',
+  },
+  {
+    // لا تُنشأ فئة من الملف: فئة المتجر تحتاج اسميها، والسطر يحمل واحداً
     col: 'الفئة',
-    desc: 'إلزامية — اسم فئة من فئات متجرك (مثل «أزياء وملابس»)، وتُنشأ إن لم تكن موجودة.',
-    en: "Required — the name of one of your shop categories (e.g. «أزياء وملابس»); it is created if it doesn't exist.",
+    colEn: 'category',
+    desc: 'إلزامية — اسم فئة من فئات متجرك بالعربية أو بالإنجليزية (مثل «أزياء وملابس» أو «Fashion & clothing»). الفئة الجديدة تُضاف أولاً من صفحة «الفئات».',
+    en: 'Required — the name of one of your shop categories, in Arabic or English (e.g. “Fashion & clothing” or “أزياء وملابس”). Add a new category on the “Categories” page first.',
   },
   {
     col: 'الخيار_1 · قيمة_الخيار_1',
+    colEn: 'option1_name · option1_value',
     desc: 'الخيارات بأسمائها العربية — مثال «اللون» و«أحمر».',
-    en: 'Options by their Arabic names — e.g. «اللون» and «أحمر».',
+    en: 'Options by their Arabic or English names — e.g. “Color” and “Red”, or “اللون” and “أحمر”.',
   },
   {
     col: 'السعر · الكمية',
+    colEn: 'price · stock',
     desc: 'أرقام. الكمية إلزامية — اكتب 0 إن لم يتوفّر مخزون.',
     en: 'Numbers. Quantity is required — enter 0 if out of stock.',
   },
 ];
+
+/** الرؤوس الإنجليزية التي يقبلها الخادم بدل العربية، بترتيب القالب — IMPORT_COLUMNS في import-plan.ts */
+const ENGLISH_HEADERS = [
+  'product_ref', 'sku', 'name_ar', 'name_en', 'description_ar', 'description_en', 'category', 'price', 'compare_at_price',
+  'stock (or qty)', 'low_stock_threshold', 'option1_name', 'option1_value', 'option2_name', 'option2_value', 'barcode', 'weight_grams',
+] as const;
 
 /**
  * VD-09 و VD-10 — الاستيراد الجماعي وتقريره في شاشة واحدة.
@@ -90,11 +112,15 @@ export default function ImportPage() {
   }
 
   async function downloadTemplate(): Promise<void> {
-    const token = session.read()?.accessToken;
-    const res = await fetch(`${apiBase()}/vendor/catalog/import/template`, {
-      headers: token ? { authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await res.blob();
+    // بجلسة المستخدم ويُجدَّد رمزها إن انتهى (apiBlob) — كان fetch خاماً برمز قديم فينزل ردّ الخطأ
+    // «انتهت جلستك» داخل ملف القالب نفسه (29 نوفمبر 2026)
+    let blob: Blob;
+    try {
+      blob = await apiBlob('/vendor/catalog/import/template');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('تعذّر تنزيل القالب.', "Couldn't download the template."));
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -169,7 +195,10 @@ export default function ImportPage() {
             {t('نزّل القالب', 'Download the template')}
           </span>
           <span className="vp-step__body">
-            {t('ملف CSV عربي بأعمدته الجاهزة. استخدم رؤوسه كما هي.', 'An Arabic CSV file with its columns ready. Keep its headers as they are.')}
+            {t(
+              'ملف CSV عربي بأعمدته الجاهزة. استخدم رؤوسه كما هي.',
+              'A CSV file with its columns ready, with Arabic headers. Keep them as they are — or use the English headers in the column guide below.',
+            )}
           </span>
           <button type="button" className="btn btn--secondary btn--sm vp-step__btn" onClick={() => void downloadTemplate()}>
             <Icon name="download" size={14} />
@@ -400,7 +429,7 @@ export default function ImportPage() {
                 ) : null}
               </div>
 
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الأسطر المرفوضة', 'Rejected rows')}>
                 <table className="table">
                   <thead>
                     <tr>
@@ -444,11 +473,16 @@ export default function ImportPage() {
         <dl className="vp-guide">
           {COLUMN_GUIDE.map((c) => (
             <div key={c.col} className="vp-guide__row">
-              <dt className="vp-guide__col">{c.col}</dt>
+              <dt className="vp-guide__col">{locale === 'en' ? `${c.colEn} (${c.col})` : c.col}</dt>
               <dd>{t(c.desc, c.en)}</dd>
             </div>
           ))}
         </dl>
+        {locale === 'en' ? (
+          <p className="vp-guide__note">
+            Every column also accepts its English header: {ENGLISH_HEADERS.join(', ')}. Use one header per column, Arabic or English.
+          </p>
+        ) : null}
       </section>
     </div>
   );

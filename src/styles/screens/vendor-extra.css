@@ -123,12 +123,16 @@
   color: var(--text-muted);
 }
 .vx-zone__state { display: flex; align-items: center; gap: 9px; padding: 0 14px 11px; }
+/* المفتاح بجانب «احفظ التسعيرة» في وسطه تماماً (30 نوفمبر 2026): حشوة القائمة كانت ترفعه 10 بكسل */
+.vx-rate__foot .vx-zone__state { padding: 0; align-self: center; }
 .vx-zone__label { font-size: var(--text-2xs); color: var(--warning-text); }
 .vx-zone__label--on { color: var(--success-text); }
 
 .vx-editor { display: grid; gap: 14px; min-width: 0; }
 
+/* الخانات من أعلاها لا من أسفلها: تسمية تلتفّ سطرين (Governorate / region · optional) كانت تعلو جاراتها؛ والتسميات بسطر واحد */
 .vx-cover-add { display: grid; grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.vx-cover-add .field__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vx-cover-add .field { gap: 6px; }
 
 .vx-chip-x {
@@ -158,7 +162,7 @@
 .vx-rate--off { background: var(--surface-sunken); }
 .vx-rate__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vx-rate__seg { display: flex; flex: 1; min-width: 240px; }
-.vx-rate__seg .seg__opt { flex: 1; justify-content: center; min-height: var(--control-md); }
+.vx-rate__seg .seg__opt { flex: 1; justify-content: center; min-height: var(--control-md); text-align: center; }
 .vx-rate__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .vx-rate__fields .field { gap: 6px; }
 .vx-rate__foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -176,7 +180,8 @@
 .vx-amount input {
   flex: 1;
   min-width: 0;
-  block-size: var(--control-md);
+  /* بارتفاع الخانات جاراتها (30 نوفمبر 2026): control-md الثابت جعلها 42 جنب خانات 32. الإطار على الغلاف فيُطرح منه */
+  block-size: calc(var(--ctrl-h) - 2px);
   padding-inline: 10px;
   border: 0;
   background: transparent;
@@ -356,11 +361,18 @@
   .vx-cover-add { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (pointer: coarse), (max-width: 640px) {
+  .vx-amount input { block-size: calc(var(--control-lg) - 2px); }
+}
+
 @media (max-width: 560px) {
   .vx-rate__fields,
   .vx-cover-add,
   .vx-preview__inputs { grid-template-columns: minmax(0, 1fr); }
   .vx-rate__seg { min-width: 0; inline-size: 100%; }
+  /* الخيارات الثلاثة تحت بعضها: «Free over an amount» كانت تلتفّ ثلاثة أسطر فتعلو جاراتها (30 نوفمبر 2026) */
+  .vx-rate__seg { flex-direction: column; }
+  .vx-rate__seg .seg__opt + .seg__opt { border-inline-start: 0; border-block-start: 1px solid var(--border-strong); }
   .vx-top__row { grid-template-columns: 22px minmax(0, 1fr) 52px 96px; gap: 8px; padding-inline: 12px; }
   .vx-chart { gap: 3px; }
   .vx-bar__label { font-size: var(--text-2xs); }

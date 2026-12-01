@@ -8,7 +8,14 @@
   text-align: start;
   cursor: pointer;
 }
-.date-field__value { flex: 1; white-space: nowrap; }
+/*
+ * سطر واحد دائماً، فالخانة بطول جاراتها (30 نوفمبر 2026): كانت «· 00:00» تخرج من حدّ الخانة الضيّقة،
+ * ثم صارت تنزل سطراً فتعلو الخانة عن جاراتها. الآن الساعة ثابتة لا تُقصّ، واسم التاريخ يُختصر بـ«…»
+ * إن ضاقت الخانة جداً — والتاريخ كاملاً في النافذة وفي اسم الزرّ لقارئ الشاشة.
+ */
+.date-field__value { flex: 1; min-inline-size: 0; display: flex; align-items: baseline; column-gap: 0.35em; overflow: hidden; white-space: nowrap; }
+.date-field__day { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.date-field__clock { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .date-field__value[data-empty] { color: var(--text-faint); }
 
 .date-pop {

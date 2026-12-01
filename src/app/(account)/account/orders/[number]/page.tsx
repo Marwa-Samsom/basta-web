@@ -11,7 +11,7 @@ import { plainAmount, TransferInstructions, type TransferInstructionsView } from
 import { Alert, PageHead, Spinner, TextArea } from '@/components/ui';
 import { countryName } from '@/lib/addresses';
 import { api, ApiError, session } from '@/lib/api';
-import { localized, type Locale, type Translate } from '@/lib/i18n';
+import { localized, nameIn, textIn, type Locale, type Translate } from '@/lib/i18n';
 import {
   DISPUTE_REASONS,
   DISPUTE_REASONS_EN,
@@ -21,6 +21,7 @@ import {
   RETURN_REASONS,
   RETURN_REASONS_EN,
   carrierName,
+  itemName,
   labelOf,
   money,
   toneOf,
@@ -91,7 +92,7 @@ interface OrderView {
   /** أُغلق قبل أن يُدفع (انقضت مهلة التحويل أو ألغاه) */
   paymentFailure?: { code: string; message: string };
   /** أسطر الطلب من لقطته — حين لا متاجر بعد */
-  lines?: { store: string | null; name: string; variantLabel: string | null; qty: number; imageKey: string | null }[];
+  lines?: { store: string | null; storeEn?: string | null; name: string; nameEn?: string | null; variantLabel: string | null; qty: number; imageKey: string | null }[];
   stores: Store[];
 }
 
@@ -303,9 +304,9 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
                   <li key={i}>
                     <Icon name="package" size={15} />
                     <span>
-                      {l.name}
+                      {textIn(locale, l.name, l.nameEn)}
                       {l.variantLabel ? ` — ${l.variantLabel}` : ''} <span className="num">× {l.qty}</span>
-                      {l.store ? <span className="sp-transfer__hint"> · {l.store}</span> : null}
+                      {l.store ? <span className="sp-transfer__hint"> · {textIn(locale, l.store, l.storeEn)}</span> : null}
                     </span>
                   </li>
                 ))}
@@ -444,7 +445,7 @@ function StoreCard({
   const cancel = () =>
     run(async () => {
       const sure = await ask({
-        title: t(`تلغي ما طلبته من ${s.vendor.nameAr}؟`, `Cancel what you ordered from ${s.vendor.nameAr}?`),
+        title: t(`تلغي ما طلبته من ${s.vendor.nameAr}؟`, `Cancel what you ordered from ${nameIn(locale, s.vendor)}?`),
         body: t(
           'يُردّ مبلغه كاملاً إلى وسيلة دفعك، وباقي الطلب يكمل كما هو.',
           'Its full amount is refunded to your payment method, and the rest of the order continues as is.',
@@ -458,7 +459,7 @@ function StoreCard({
         o,
         t(
           `أُلغي طلبك من ${s.vendor.nameAr} ويُردّ مبلغه إلى وسيلة دفعك.`,
-          `Your order from ${s.vendor.nameAr} was canceled, and its amount will be refunded to your payment method.`,
+          `Your order from ${nameIn(locale, s.vendor)} was canceled, and its amount will be refunded to your payment method.`,
         ),
       );
     });
@@ -513,7 +514,7 @@ function StoreCard({
           <Icon name="store" size={15} />
         </span>
         <h2 className="sp-store__name" id={`store-${s.id}`}>
-          {s.vendor.nameAr}
+          {nameIn(locale, s.vendor)}
         </h2>
         <span className="sp-store__no num">{s.number}</span>
         <span className={`badge ${toneOf(s.status)}`}>{labelOf(s.status, locale)}</span>
@@ -577,7 +578,7 @@ function StoreCard({
                 {s.shipment.events.map((e, i) => (
                   <li key={i}>
                     <span>
-                      {e.descriptionAr}
+                      {textIn(locale, e.descriptionAr ?? e.code, e.descriptionEn)}
                       {e.location ? ` · ${e.location}` : ''}
                     </span>
                     <span className="sp-events__when">{when(e.occurredAt, locale)}</span>
@@ -611,7 +612,7 @@ function StoreCard({
                   )}
                 </span>
                 <span className="sp-items__text">
-                  <span className="sp-items__name">{i.productNameSnapshotAr}</span>
+                  <span className="sp-items__name">{itemName(locale, i)}</span>
                   {i.variantLabelSnapshot || refundNote ? (
                     <span className="sp-items__sub">
                       {i.variantLabelSnapshot}
@@ -767,8 +768,8 @@ function StoreCard({
           {/* رسالة إلى المتجر عن شحنته من هذا الطلب — تُكمل المحادثة نفسها إن وُجدت */}
           <AskShop
             context={{ orderNumber: s.number }}
-            shopName={s.vendor.nameAr}
-            subjectName={s.vendor.nameAr}
+            shopName={nameIn(locale, s.vendor)}
+            subjectName={nameIn(locale, s.vendor)}
             subjectSub={t(`طلب ${s.number}`, `Order ${s.number}`)}
             triggerLabel={t('راسل المتجر', 'Message the shop')}
             triggerClassName="btn btn--ghost btn--sm"
@@ -794,7 +795,7 @@ function StoreCard({
               {/* بعد إرجاع جزئي يبقى الطلب «تم التسليم»: ما رُدّ كله لا يُعرض بقائمة «0» وحدها */}
               {s.items.filter((i) => i.refundedQty < i.qty).map((i) => (
                 <label key={i.id} className="sp-panel__line">
-                  <span>{i.productNameSnapshotAr}</span>
+                  <span>{itemName(locale, i)}</span>
                   <select
                     className="field__control"
                     value={qty[i.id] ?? 0}
@@ -832,7 +833,7 @@ function StoreCard({
             <p className="sp-panel__title">
               {refundDisputable
                 ? t('لم يصلك المبلغ المسترَد؟', "Didn't receive your refund?")
-                : t(`افتح نزاعاً مع ${s.vendor.nameAr}`, `Open a dispute with ${s.vendor.nameAr}`)}
+                : t(`افتح نزاعاً مع ${s.vendor.nameAr}`, `Open a dispute with ${nameIn(locale, s.vendor)}`)}
             </p>
             {refundDisputable ? (
               <p className="sp-note sp-note--xs">

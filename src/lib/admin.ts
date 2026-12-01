@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, API_BASE, ApiError } from './api';
+import { api, ApiError, mediaUrl } from './api';
 import { useReturnTick } from './fresh';
 import { intlLocale, type Locale } from './i18n';
 
@@ -264,4 +264,4 @@ export const TONE: Record<string, string> = {
 export const downloadName = (base: string, ext: string) => `${base}-${new Date().toISOString().slice(0, 10)}.${ext}`;
 
 /** الصور تُخدم من أصل الخادم على /uploads */
-export const media = (path: string | null | undefined): string | null => (path ? `${API_BASE.replace(/\/api\/v1\/?$/, '')}${path}` : null);
+export const media = (path: string | null | undefined): string | null => mediaUrl(path);

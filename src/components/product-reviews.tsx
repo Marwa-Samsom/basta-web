@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { MoreButton } from '@/components/ui';
-import { apiBase } from '@/lib/api';
-import { intlLocale, type Locale } from '@/lib/i18n';
+import { apiBase, pageLanguageHeaders } from '@/lib/api';
+import { mockFetch } from '@/mock/fetch';
+import { formatDate, type Locale } from '@/lib/i18n';
 import { num, type ProductReview, type ProductReviews as Reviews } from '@/lib/storefront';
 
-const dateOf = (iso: string, locale: Locale) => new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium' }).format(new Date(iso));
+const dateOf = (iso: string, locale: Locale) => formatDate(locale, iso, 'date');
 
 /** العدد يُميَّز كما تقتضي العربية: تقييم واحد، تقييمان، 3–10 تقييمات، 11 فأكثر تقييماً */
 const countLabel = (n: number, locale: Locale) =>
@@ -54,7 +55,7 @@ export function ProductReviews({ productId, initial }: { productId: string; init
     setLoadingMore(true);
     setMoreError(null);
     try {
-      const res = await fetch(`${apiBase()}/products/${productId}/reviews?page=${batches.length + 1}`);
+      const res = await mockFetch(`${apiBase()}/products/${productId}/reviews?page=${batches.length + 1}`, { headers: pageLanguageHeaders() });
       if (!res.ok) throw new Error(String(res.status));
       const page = (await res.json()) as Reviews;
       setBatches((b) => [...b, page.items]);

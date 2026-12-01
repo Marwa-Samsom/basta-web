@@ -11,7 +11,7 @@ import { useAdminList } from '@/lib/admin';
 import { num } from '@/lib/catalog';
 import { counted, VARIANTS, type Counted } from '@/lib/arabic-count';
 import { useLocale, useT } from '@/components/locale';
-import { intlLocale } from '@/lib/i18n';
+import { formatDate } from '@/lib/i18n';
 
 interface Row {
   productId: string;
@@ -175,7 +175,7 @@ export default function InventoryPage() {
               </button>
             </div>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المخزون', 'Inventory')}>
               <table className="table vp-inv">
                 <thead>
                   <tr>
@@ -309,7 +309,6 @@ function HistoryDialog({ row, onClose }: { row: Row; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const list = useAdminList<Movement>(`/vendor/products/${row.productId}/variants/${row.variantId}/movements`, (m) => m.id);
-  const when = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
   useEffect(() => {
     const el = dialog.current;
@@ -362,7 +361,7 @@ function HistoryDialog({ row, onClose }: { row: Row; onClose: () => void }) {
                     <span className="vp-move__main">
                       <span className="vp-move__reason">{reason ? t(reason[0], reason[1]) : m.reason}</span>
                       <time className="vp-move__when" dateTime={m.createdAt}>
-                        {when.format(new Date(m.createdAt))}
+                        {formatDate(locale, m.createdAt, 'dateTime')}
                       </time>
                       {m.note ? <span className="vp-move__note">{m.note}</span> : null}
                     </span>

@@ -281,11 +281,11 @@ export default function StatementPage() {
               </label>
               <div className="vm-filter">
                 <span className="vm-filter__label">{t('من', 'From')}</span>
-                <DateField label={t('من', 'From')} clearable value={from} onChange={setFrom} />
+                <DateField label={t('من', 'From')} clearable value={from} onChange={setFrom} max={to || undefined} />
               </div>
               <div className="vm-filter">
                 <span className="vm-filter__label">{t('إلى', 'To')}</span>
-                <DateField label={t('إلى', 'To')} clearable value={to} onChange={setTo} />
+                <DateField label={t('إلى', 'To')} clearable value={to} onChange={setTo} min={from || undefined} />
               </div>
             </div>
           </header>
@@ -310,7 +310,7 @@ export default function StatementPage() {
               <p>{t('وسّع المدى أو أزل تصفية النوع.', 'Widen the range or clear the type filter.')}</p>
             </div>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('كشف الحساب', 'Statement')}>
               <table className="table vm-table">
                 <thead>
                   <tr>

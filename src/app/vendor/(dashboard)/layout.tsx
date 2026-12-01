@@ -13,7 +13,9 @@ import { NotificationBell } from '@/components/notification-bell';
 import { LogoutButton } from '@/components/logout-button';
 import { DashIdent, DashShell, type DashNavGroup } from '@/components/dash-shell';
 import { Icon } from '@/components/icons';
-import { useT } from '@/components/locale';
+import { useLocale, useT } from '@/components/locale';
+import { nameIn } from '@/lib/i18n';
+import { VendorPopupHost } from '@/components/vendor-popup-host';
 
 /**
  * أقسام اللوحة بترتيب ملف التصميم. الاستيراد الجماعي يُفتح من صفحة المنتجات
@@ -31,6 +33,10 @@ const NAV: DashNavGroup[] = [
       { href: '/vendor/messages', label: 'الرسائل', en: 'Messages', icon: 'msg' },
       { href: '/vendor/disputes', label: 'المرتجعات والنزاعات', en: 'Returns & disputes', icon: 'return' },
       { href: '/vendor/shipping', label: 'الشحن', en: 'Shipping', icon: 'truck' },
+      // كوبونات المتجر لمشتريه — على حسابه (19 نوفمبر 2026)
+      { href: '/vendor/coupons', label: 'الكوبونات', en: 'Coupons', icon: 'star' },
+      // نافذة لزوّار صفحة المتجر وحدها — واحدة فعّالة (21 نوفمبر 2026)
+      { href: '/vendor/popup', label: 'نافذة إعلانية', en: 'Promo popup', icon: 'image' },
       { href: '/vendor/finance', label: 'المحفظة', en: 'Wallet', icon: 'wallet' },
       { href: '/vendor/reports', label: 'التقارير', en: 'Reports', icon: 'chart' },
       { href: '/vendor/store', label: 'ملف المتجر', en: 'Shop profile', icon: 'store' },
@@ -58,6 +64,7 @@ const STATUS: Record<string, { label: string; en: string; tone: 'success' | 'war
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const t = useT();
+  const locale = useLocale();
   const router = useRouter();
   const { data, loading, missing, error } = useOnboarding();
   const unsent = data?.status === 'pending' || data?.status === 'rejected';
@@ -101,7 +108,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       ident={
         <DashIdent
           href="/vendor/store"
-          name={data.nameAr}
+          name={nameIn(locale, data)}
           sub={status ? t(status.label, status.en) : data.status}
           tone={status?.tone}
           mark={
@@ -139,6 +146,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     >
       {children}
+      {/* إعلان الإدارة أو دعوة حملة — نافذة واحدة على الأكثر، مرة لكل متجر */}
+      <VendorPopupHost />
     </DashShell>
   );
 }

@@ -16,7 +16,7 @@ import {
   type CompareItem,
   type Fetched,
 } from '@/lib/compare';
-import type { Locale, Translate } from '@/lib/i18n';
+import { nameIn, textIn, valueIn, type Locale, type Translate } from '@/lib/i18n';
 import { useHydrated } from '@/lib/recent';
 import { imageUrl, num, type ProductPage } from '@/lib/storefront';
 
@@ -114,11 +114,11 @@ export function CompareBar() {
       <ul className="sx-cmpbar__items">
         {list.map((x) => (
           <li key={x.slug} className="sx-cmpbar__chip">
-            <span className="sx-cmpbar__name">{x.nameAr}</span>
+            <span className="sx-cmpbar__name">{nameIn(locale, x)}</span>
             <button
               type="button"
               className="sx-cmpbar__x"
-              aria-label={t(`أزل ${x.nameAr} من المقارنة`, `Remove ${x.nameAr} from compare`)}
+              aria-label={t(`أزل ${x.nameAr} من المقارنة`, `Remove ${nameIn(locale, x)} from compare`)}
               onClick={() => removeFromCompare(x.slug)}
             >
               <Icon name="x" size={12} />
@@ -144,8 +144,8 @@ interface Row {
   cells: ReactNode[];
 }
 
-const attrValue = (a: ProductPage['attributes'][number], t: Translate): string =>
-  a.valueAr ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'));
+const attrValue = (a: ProductPage['attributes'][number], t: Translate, locale: Locale): string =>
+  textIn(locale, a.valueAr, a.valueEn) ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'));
 
 /** صفوف الجدول من بيانات المنتجات الحيّة — لا صفّ بلا مصدر */
 function buildRows(pages: Fetched[], t: Translate, locale: Locale): Row[] {
@@ -190,7 +190,7 @@ function buildRows(pages: Fetched[], t: Translate, locale: Locale): Row[] {
       node: (
         <Link href={`/s/${p.vendor.slug}`} className="sx-cmp__shop">
           <Icon name="store" size={14} />
-          {p.vendor.nameAr}
+          {nameIn(locale, p.vendor)}
         </Link>
       ),
     })),
@@ -213,7 +213,7 @@ function buildRows(pages: Fetched[], t: Translate, locale: Locale): Row[] {
     row('shipping', t('الشحن', 'Shipping'), (p) => ({
       key: p.vendor.shippingPolicyAr ?? '',
       node: p.vendor.shippingPolicyAr ? (
-        <span className="sx-cmp__prose">{p.vendor.shippingPolicyAr}</span>
+        <span className="sx-cmp__prose">{textIn(locale, p.vendor.shippingPolicyAr, p.vendor.shippingPolicyEn)}</span>
       ) : (
         <span className="sx-cmp__muted">{t('يحدّده البائع عند الطلب', 'Set by the seller at order time')}</span>
       ),
@@ -222,18 +222,18 @@ function buildRows(pages: Fetched[], t: Translate, locale: Locale): Row[] {
 
   if (loaded.some((p) => p?.brand)) {
     rows.push(
-      row('brand', t('العلامة التجارية', 'Brand'), (p) => ({ key: p.brand?.id ?? '', node: p.brand?.nameAr ?? '—' })),
+      row('brand', t('العلامة التجارية', 'Brand'), (p) => ({ key: p.brand?.id ?? '', node: p.brand ? nameIn(locale, p.brand) : '—' })),
     );
   }
 
   // محاور المتغيّرات (المقاس، اللون…) بترتيب أول ظهور
   const axes = new Map<string, string>();
-  for (const p of loaded) for (const v of p?.variants ?? []) for (const o of v.options) axes.set(o.attributeId, o.nameAr);
+  for (const p of loaded) for (const v of p?.variants ?? []) for (const o of v.options) axes.set(o.attributeId, nameIn(locale, o));
   for (const [attributeId, nameAr] of axes) {
     rows.push(
       row(`axis-${attributeId}`, nameAr, (p) => {
         const values = [
-          ...new Set(p.variants.flatMap((v) => v.options.filter((o) => o.attributeId === attributeId).map((o) => o.valueAr))),
+          ...new Set(p.variants.flatMap((v) => v.options.filter((o) => o.attributeId === attributeId).map((o) => valueIn(locale, o)))),
         ];
         const text = values.length ? values.join(' · ') : '—';
         return { key: text, node: text };
@@ -243,12 +243,12 @@ function buildRows(pages: Fetched[], t: Translate, locale: Locale): Row[] {
 
   // سمات القسم
   const attrs = new Map<string, string>();
-  for (const p of loaded) for (const a of p?.attributes ?? []) if (!axes.has(a.attributeId)) attrs.set(a.attributeId, a.nameAr);
+  for (const p of loaded) for (const a of p?.attributes ?? []) if (!axes.has(a.attributeId)) attrs.set(a.attributeId, nameIn(locale, a));
   for (const [attributeId, nameAr] of attrs) {
     rows.push(
       row(`attr-${attributeId}`, nameAr, (p) => {
         const a = p.attributes.find((x) => x.attributeId === attributeId);
-        const text = a ? attrValue(a, t) : '—';
+        const text = a ? attrValue(a, t, locale) : '—';
         return { key: text, node: text };
       }),
     );
@@ -391,7 +391,7 @@ function ProductHead({ item, page }: { item: CompareItem; page: Fetched }) {
   const locale = useLocale();
   const live = page && page !== 'error' ? page : null;
   const thumb = imageUrl(live?.images[0]?.urls['thumb'] ?? item.thumb);
-  const name = (locale === 'en' ? live?.nameEn : null) ?? live?.nameAr ?? item.nameAr;
+  const name = live ? nameIn(locale, live) : nameIn(locale, item);
 
   return (
     <th scope="col" className="sx-cmp__head">

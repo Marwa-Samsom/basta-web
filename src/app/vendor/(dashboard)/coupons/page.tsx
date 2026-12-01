@@ -1,0 +1,425 @@
+'use client';
+
+import '@/styles/screens/vendor-coupons.css';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { Alert, ClearableInput, EmptyState, MoreButton, PageHead } from '@/components/ui';
+import { useConfirm } from '@/components/confirm';
+import { DateField } from '@/components/date-field';
+import { Icon } from '@/components/icons';
+import { useLocale, useT } from '@/components/locale';
+import { api } from '@/lib/api';
+import { pct, useAction, useAdminData, useAdminList } from '@/lib/admin';
+import { minorUnitDigits } from '@/lib/money';
+import { money, when } from '@/lib/orders';
+import { useOnboarding } from '@/lib/vendor';
+
+type State = 'active' | 'scheduled' | 'ending' | 'expired' | 'off';
+type CouponType = 'percent' | 'fixed' | 'free_shipping';
+
+interface VendorCoupon {
+  id: string;
+  code: string;
+  type: CouponType;
+  valueBps: number | null;
+  valueMinorUnits: string | null;
+  maxDiscountMinorUnits: string | null;
+  minOrderMinorUnits: string | null;
+  currency: string | null;
+  usageLimitTotal: number | null;
+  usageLimitPerUser: number | null;
+  usedCount: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  isActive: boolean;
+  editable: boolean;
+  state: State;
+  /** الحملة التي يشارك فيها الكوبون — من دعوتها (21 نوفمبر 2026) */
+  campaign: { id: string; nameAr: string; startsAt: string; endsAt: string } | null;
+}
+
+/** حملة تدعو المتاجر الآن — joined: لمتجرك كوبون فيها */
+interface OpenCampaign {
+  id: string;
+  nameAr: string;
+  startsAt: string;
+  endsAt: string;
+  joined: boolean;
+}
+
+const STATE: Record<State, { label: string; en: string; tone: string }> = {
+  active: { label: 'فعّال', en: 'Active', tone: 'badge--success' },
+  scheduled: { label: 'مجدول', en: 'Scheduled', tone: 'badge--info' },
+  ending: { label: 'قارب النفاد', en: 'Running out', tone: 'badge--warning' },
+  expired: { label: 'منتهٍ', en: 'Expired', tone: 'badge--pending' },
+  off: { label: 'موقوف', en: 'Deactivated', tone: 'badge--pending' },
+};
+
+const FILTERS: { key: 'all' | State; label: string; en: string }[] = [
+  { key: 'all', label: 'الكل', en: 'All' },
+  { key: 'active', label: 'فعّال', en: 'Active' },
+  { key: 'scheduled', label: 'مجدول', en: 'Scheduled' },
+  { key: 'ending', label: 'قارب النفاد', en: 'Running out' },
+  { key: 'expired', label: 'منتهٍ', en: 'Expired' },
+  { key: 'off', label: 'موقوف', en: 'Deactivated' },
+];
+
+const TYPES: Record<CouponType, { label: string; en: string }> = {
+  percent: { label: 'نسبة', en: 'Percentage' },
+  fixed: { label: 'مبلغ ثابت', en: 'Fixed amount' },
+  free_shipping: { label: 'شحن مجاني', en: 'Free shipping' },
+};
+
+const EMPTY = { code: '', type: 'percent' as CouponType, percent: '10', amount: '', maxDiscount: '', minOrder: '', limitTotal: '', limitPerUser: '1', startsAt: '', endsAt: '', campaignId: '' };
+type Form = typeof EMPTY;
+
+/** «12.5» ← 12500 بخانات العملة، بلا عدد عشري في الطريق (ADR-001) */
+function toMinor(input: string, currency: string): string | null {
+  const digits = minorUnitDigits(currency);
+  const m = input.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^(\d+)(?:[.,](\d+))?$/);
+  if (!m || (m[2] ?? '').length > digits) return null;
+  const v = BigInt(m[1]!) * 10n ** BigInt(digits) + BigInt((m[2] ?? '').padEnd(digits, '0') || '0');
+  return v > 0n ? v.toString() : null;
+}
+const fromMinor = (minor: string | null, currency: string) => (minor ? (Number(minor) / 10 ** minorUnitDigits(currency)).toFixed(minorUnitDigits(currency)) : '');
+/** ISO ← قيمة خانة التاريخ بالوقت المحلي `YYYY-MM-DDTHH:mm` */
+const toLocalField = (iso: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/**
+ * «الكوبونات» في لوحة المتجر — قرار صاحب المشروع 19 نوفمبر 2026.
+ *
+ * المتجر ينشئ كوبونات لمشتريه، تنطبق على منتجاته وحدها، وخصمها كله على حسابه؛ وعمولة المنصة على
+ * السعر الأصلي قبل الخصم. يتعدّل الكوبون حتى أول استعمال، وبعده يُوقف فقط. القائمة صفحات من الخادم
+ * بـ«المزيد»، والحالة محسوبة هناك.
+ */
+export default function VendorCouponsPage() {
+  // useSearchParams يحتاج حدّ Suspense في صفحة تُبنى مسبقاً
+  return (
+    <Suspense>
+      <CouponsScreen />
+    </Suspense>
+  );
+}
+
+/**
+ * «شارك» في دعوة الحملة يفتح هذه الصفحة بـ ?campaign=<الحملة>: نموذج كوبون جديد والحملة مختارة فيه.
+ * صلاحية كوبون الحملة داخل موعدها — الفارغة تأخذ موعد الحملة (الخادم).
+ */
+function CouponsScreen() {
+  const t = useT();
+  const invited = useSearchParams().get('campaign') ?? '';
+  const locale = useLocale();
+  const ask = useConfirm();
+  const act = useAction();
+  const { data: shop } = useOnboarding();
+  const currency = shop?.settlementCurrency ?? 'JOD';
+  const [filter, setFilter] = useState<'all' | State>('all');
+  const [f, setF] = useState<Form>(() => (invited ? { ...EMPTY, campaignId: invited } : EMPTY));
+  const [open, setOpen] = useState(!!invited);
+  const campaigns = useAdminData<{ items: OpenCampaign[] }>('/vendor/coupons/campaigns');
+  const [editing, setEditing] = useState<string | null>(null);
+  const query = new URLSearchParams(filter !== 'all' ? { state: filter } : {});
+  const list = useAdminList<VendorCoupon, { counts: Record<'all' | State, number> }>(`/vendor/coupons?${query}`, (c) => c.id);
+  const suspended = shop?.status === 'suspended' || shop?.status === 'banned';
+
+  const body = () => ({
+    code: f.code.trim().toUpperCase(),
+    type: f.type,
+    ...(f.type === 'percent' ? { valueBps: Math.round(Number(f.percent) * 100) } : {}),
+    ...(f.type === 'fixed' ? { valueMinorUnits: toMinor(f.amount, currency) } : {}),
+    ...(f.type === 'percent' && f.maxDiscount ? { maxDiscountMinorUnits: toMinor(f.maxDiscount, currency) } : {}),
+    ...(f.minOrder ? { minOrderMinorUnits: toMinor(f.minOrder, currency) } : {}),
+    ...(f.limitTotal ? { usageLimitTotal: Number(f.limitTotal) } : {}),
+    ...(f.limitPerUser ? { usageLimitPerUser: Number(f.limitPerUser) } : {}),
+    ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
+    ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
+    ...(!editing && f.campaignId ? { campaignId: f.campaignId } : {}),
+  });
+
+  const close = () => {
+    setOpen(false);
+    setEditing(null);
+    setF(EMPTY);
+  };
+
+  const save = () =>
+    act.run(
+      async () => {
+        if (editing) await api(`/vendor/coupons/${editing}`, { method: 'PUT', body: body() });
+        else await api('/vendor/coupons', { method: 'POST', body: body() });
+        close();
+        list.reload();
+        campaigns.reload();
+      },
+      editing ? t('حُفظ الكوبون.', 'Coupon saved.') : t(`أُنشئ الكوبون ${f.code.trim().toUpperCase()}.`, `Coupon ${f.code.trim().toUpperCase()} created.`),
+    );
+
+  const edit = (c: VendorCoupon) => {
+    const cur = c.currency ?? currency;
+    setF({
+      code: c.code,
+      type: c.type,
+      percent: c.valueBps ? String(c.valueBps / 100) : '',
+      amount: fromMinor(c.valueMinorUnits, cur),
+      maxDiscount: fromMinor(c.maxDiscountMinorUnits, cur),
+      minOrder: fromMinor(c.minOrderMinorUnits, cur),
+      limitTotal: c.usageLimitTotal ? String(c.usageLimitTotal) : '',
+      limitPerUser: c.usageLimitPerUser ? String(c.usageLimitPerUser) : '',
+      startsAt: toLocalField(c.startsAt),
+      endsAt: toLocalField(c.endsAt),
+      campaignId: c.campaign?.id ?? '',
+    });
+    setEditing(c.id);
+    setOpen(true);
+  };
+
+  const deactivate = async (c: VendorCoupon) => {
+    const sure = await ask({
+      title: t(`توقف الكوبون ${c.code}؟`, `Deactivate coupon ${c.code}?`),
+      body: t('لا يعود يعمل في أي سلة، ولا يُعاد تفعيله. الطلبات التي استعملته تبقى كما هي.', 'It stops working in every cart and cannot be reactivated. Orders that used it stay as they are.'),
+      confirmLabel: t('أوقف الكوبون', 'Deactivate coupon'),
+      danger: true,
+    });
+    if (!sure) return;
+    void act.run(async () => {
+      await api(`/vendor/coupons/${c.id}/deactivate`, { method: 'POST' });
+      list.reload();
+    }, t(`أُوقف الكوبون ${c.code}.`, `Coupon ${c.code} deactivated.`));
+  };
+
+  const value = (c: VendorCoupon) =>
+    c.type === 'percent'
+      ? `${pct(c.valueBps, locale)}${c.maxDiscountMinorUnits && c.currency ? t(` · حتى ${money(c.maxDiscountMinorUnits, c.currency, locale)}`, ` · up to ${money(c.maxDiscountMinorUnits, c.currency, locale)}`) : ''}`
+      : c.type === 'fixed' && c.valueMinorUnits && c.currency
+        ? money(c.valueMinorUnits, c.currency, locale)
+        : t('شحنك مجاني', 'Your shipping free');
+
+  const percent = Number(f.percent);
+  const example =
+    f.type === 'percent' && percent > 0
+      ? t(
+          `مثال: سلعة بـ 100 وعمولة 10%: يدفع المشتري ${100 - percent}، وللمنصة 10 (على السعر الأصلي)، ولك ${Math.max(0, 90 - percent)}.`,
+          `Example: a 100 item at 10% commission: the buyer pays ${100 - percent}, the platform takes 10 (on the original price), and you get ${Math.max(0, 90 - percent)}.`,
+        )
+      : f.type === 'free_shipping'
+        ? t('شحن طلبات متجرك مجاني للمشتري، وكلفته عليك.', 'Shipping on your shop’s orders is free for the buyer, and its cost is on you.')
+        : t('المبلغ يُخصم من منتجات متجرك في السلة، وعلى حسابك.', 'The amount comes off your shop’s products in the cart, at your expense.');
+
+  return (
+    <div className="vp-page vcp-page">
+      <PageHead
+        title={t('الكوبونات', 'Coupons')}
+        meta={t('كوبونات لمشتريك — على منتجاتك وحدها، وعلى حسابك', 'Coupons for your buyers — on your products only, at your expense')}
+        actions={
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            aria-expanded={open && !editing}
+            disabled={suspended}
+            onClick={() => (open && !editing ? close() : (setEditing(null), setF(EMPTY), setOpen(true)))}
+          >
+            <Icon name="plus" size={15} />
+            {t('كوبون جديد', 'New coupon')}
+          </button>
+        }
+      />
+
+      <div className="alert alert--info vcp-callout">
+        <Icon name="info" size={16} />
+        <span>
+          {t(
+            'الخصم على حسابك. عمولة بسطة تُحسب على السعر قبل الخصم، فلا يتجاوز الخصم ما يبقى لك بعد العمولة.',
+            'The discount is on you. Basta’s commission is calculated on the price before the discount, so the discount never exceeds what’s left for you after the commission.',
+          )}
+        </span>
+      </div>
+
+      {suspended ? <Alert tone="danger">{t('متجرك موقوف — كوبوناتك لا تعمل حتى يُرفع الإيقاف.', 'Your shop is suspended — your coupons don’t work until the suspension is lifted.')}</Alert> : null}
+      {act.error ? <Alert tone="danger">{act.error}</Alert> : null}
+      {act.notice ? <Alert tone="success">{act.notice}</Alert> : null}
+
+      {open ? (
+        <section className="card" aria-label={editing ? t('تعديل الكوبون', 'Edit coupon') : t('كوبون جديد', 'New coupon')}>
+          <h2 className="vm-card-title">{editing ? t(`تعديل ${f.code}`, `Edit ${f.code}`) : t('كوبون جديد', 'New coupon')}</h2>
+          {!editing && (campaigns.data?.items.length ?? 0) > 0 ? (
+            <label className="field vcp-campaign-field">
+              <span className="field__label">{t('حملة تشارك فيها (اختياري)', 'Campaign to take part in (optional)')}</span>
+              <select className="field__control" value={f.campaignId} onChange={(e) => setF({ ...f, campaignId: e.target.value })}>
+                <option value="">{t('بلا حملة', 'No campaign')}</option>
+                {campaigns.data!.items.map((c) => (
+                  <option key={c.id} value={c.id} disabled={c.joined}>
+                    {c.joined
+                      ? t(`${c.nameAr} — شاركت فيها`, `${c.nameAr} — already joined`)
+                      : t(`${c.nameAr} (${when(c.startsAt, locale)} — ${when(c.endsAt, locale)})`, `${c.nameAr} (${when(c.startsAt, locale)} — ${when(c.endsAt, locale)})`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {!editing && f.campaignId ? (
+            <p className="vm-hint">
+              {t(
+                'كوبون الحملة يظهر في صفحتها للزوّار، وخصمه على حسابك. صلاحيته داخل موعد الحملة — اترك البداية والنهاية فارغتين لتأخذا موعدها.',
+                'A campaign coupon shows on the campaign page for visitors, and its discount is at your expense. Its validity stays within the campaign dates — leave the start and end empty to use them.',
+              )}
+            </p>
+          ) : null}
+          {/* صفّان يملأ كلٌّ العرض كله بخانات متساوية: الخصم، ثم الحدود والمدّة (30 نوفمبر 2026) */}
+          <div className="vcp-form">
+            <div className="vcp-form__row">
+            <label className="field">
+              <span className="field__label">{t('الرمز', 'Code')}</span>
+              <ClearableInput className="field__control num" dir="ltr" placeholder="SUMMER10" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
+            </label>
+            <label className="field">
+              <span className="field__label">{t('النوع', 'Type')}</span>
+              <select className="field__control" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as CouponType })}>
+                {(Object.keys(TYPES) as CouponType[]).map((k) => (
+                  <option key={k} value={k}>
+                    {t(TYPES[k].label, TYPES[k].en)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {f.type === 'percent' ? (
+              <>
+                <label className="field">
+                  <span className="field__label">{t('النسبة %', 'Percentage %')}</span>
+                  <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value })} />
+                </label>
+                <label className="field">
+                  <span className="field__label">{t(`أقصى خصم (${currency})`, `Maximum discount (${currency})`)}</span>
+                  <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.maxDiscount} onChange={(e) => setF({ ...f, maxDiscount: e.target.value })} />
+                </label>
+              </>
+            ) : null}
+            {f.type === 'fixed' ? (
+              <label className="field">
+                <span className="field__label">{t(`المبلغ (${currency})`, `Amount (${currency})`)}</span>
+                <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+              </label>
+            ) : null}
+            <label className="field">
+              <span className="field__label">{t(`حدّ أدنى للطلب (${currency})`, `Minimum order (${currency})`)}</span>
+              <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.minOrder} onChange={(e) => setF({ ...f, minOrder: e.target.value })} />
+            </label>
+            </div>
+            <div className="vcp-form__row">
+            <label className="field">
+              <span className="field__label">{t('استعمالات كلية', 'Total uses')}</span>
+              <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" value={f.limitTotal} onChange={(e) => setF({ ...f, limitTotal: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="field__label">{t('لكل مشترٍ', 'Per buyer')}</span>
+              <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" value={f.limitPerUser} onChange={(e) => setF({ ...f, limitPerUser: e.target.value })} />
+            </label>
+            <div className="field">
+              <span className="field__label">{t('يبدأ', 'Starts')}</span>
+              <DateField withTime clearable label={t('يبدأ', 'Starts')} value={f.startsAt} onChange={(v) => setF({ ...f, startsAt: v })} />
+            </div>
+            <div className="field">
+              <span className="field__label">{t('ينتهي', 'Ends')}</span>
+              <DateField withTime clearable label={t('ينتهي', 'Ends')} value={f.endsAt} onChange={(v) => setF({ ...f, endsAt: v })} />
+            </div>
+            </div>
+          </div>
+          <p className="vm-hint">{example}</p>
+          <div className="vcp-actions">
+            <button type="button" className="btn btn--primary" disabled={act.busy || f.code.trim().length < 3} onClick={() => void save()}>
+              {editing ? t('احفظ التعديل', 'Save changes') : t('أنشئ الكوبون', 'Create coupon')}
+            </button>
+            <button type="button" className="btn btn--ghost" onClick={close}>
+              {t('إلغاء', 'Cancel')}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {list.data ? (
+        <div className="tabs vm-tabs" role="tablist" aria-label={t('تصفية الكوبونات', 'Filter coupons')}>
+          {FILTERS.map((x) => (
+            <button key={x.key} type="button" role="tab" className="tabs__tab" aria-selected={filter === x.key} onClick={() => setFilter(x.key)}>
+              {t(x.label, x.en)}
+              <span className="tabs__count">{list.data?.counts[x.key] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {list.error ? (
+        <Alert tone="danger">{list.error}</Alert>
+      ) : !list.data ? null : list.items.length === 0 ? (
+        <EmptyState icon="star" title={list.data.counts.all === 0 ? t('لا كوبونات بعد', 'No coupons yet') : t('لا كوبونات بهذه التصفية', 'No coupons match this filter')}>
+          {list.data.counts.all === 0
+            ? t('أنشئ أول كوبون لمشتريك — يظهر هنا باستعماله وصلاحيته.', 'Create your first coupon for your buyers — it shows here with its usage and validity.')
+            : t('جرّب تصفية أخرى.', 'Try another filter.')}
+        </EmptyState>
+      ) : (
+        <section className="card card--flush">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('كوبوناتك', 'Your coupons')}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('الرمز', 'Code')}</th>
+                  <th scope="col">{t('النوع', 'Type')}</th>
+                  <th scope="col">{t('القيمة', 'Value')}</th>
+                  <th scope="col">{t('الاستعمال', 'Usage')}</th>
+                  <th scope="col">{t('الصلاحية', 'Validity')}</th>
+                  <th scope="col">{t('الحالة', 'Status')}</th>
+                  <th scope="col" className="end">
+                    <span className="visually-hidden">{t('إجراءات', 'Actions')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.items.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <span className="num vcp-code">{c.code}</span>
+                      {c.campaign ? <span className="vcp-campaign">{t(`حملة: ${c.campaign.nameAr}`, `Campaign: ${c.campaign.nameAr}`)}</span> : null}
+                    </td>
+                    <td data-label={t('النوع', 'Type')}>{t(TYPES[c.type].label, TYPES[c.type].en)}</td>
+                    <td data-label={t('القيمة', 'Value')}>
+                      <span className="num">{value(c)}</span>
+                    </td>
+                    <td data-label={t('الاستعمال', 'Usage')}>
+                      <span className="num vcp-usage">
+                        {c.usedCount} / {c.usageLimitTotal ?? '∞'}
+                      </span>
+                    </td>
+                    <td data-label={t('الصلاحية', 'Validity')} className="vcp-muted">
+                      {c.startsAt ? when(c.startsAt, locale) : t('الآن', 'Now')} — {c.endsAt ? when(c.endsAt, locale) : t('مفتوح', 'Open-ended')}
+                    </td>
+                    <td data-label={t('الحالة', 'Status')}>
+                      <span className={`badge ${STATE[c.state].tone}`}>{t(STATE[c.state].label, STATE[c.state].en)}</span>
+                    </td>
+                    <td className="end" data-label="">
+                      <span className="vcp-row-actions">
+                        {c.editable ? (
+                          <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy || suspended} onClick={() => edit(c)}>
+                            {t('تعديل', 'Edit')}
+                          </button>
+                        ) : null}
+                        {c.isActive ? (
+                          <button type="button" className="btn btn--ghost btn--sm" disabled={act.busy} onClick={() => void deactivate(c)}>
+                            {t('إيقاف', 'Deactivate')}
+                          </button>
+                        ) : null}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <MoreButton list={list} />
+        </section>
+      )}
+    </div>
+  );
+}

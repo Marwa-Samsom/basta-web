@@ -155,7 +155,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
         <header className="card__head">
           <h2>{t('المتغيّرات', 'Variants')}</h2>
         </header>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المتغيّرات', 'Variants')}>
           <table className="table ao-table">
             <thead>
               <tr>

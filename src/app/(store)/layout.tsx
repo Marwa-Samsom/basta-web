@@ -7,6 +7,7 @@ import { LanguageToggle } from '@/components/locale';
 import { NotificationBell } from '@/components/notification-bell';
 import { RefreshOnReturn } from '@/components/refresh-on-return';
 import { SearchBox } from '@/components/search-box';
+import { StorePopupHost } from '@/components/store-popup-host';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { CartButton, ShopStrip } from '@/components/store-chrome';
 import { pageCurrency } from '@/lib/currency-server';
@@ -99,6 +100,8 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <main className="store__main">
         <RefreshOnReturn />
         {children}
+        {/* النافذة الإعلانية: نافذة المتجر على صفحته أو إعلان حملة — لا في صفحات الدفع */}
+        <StorePopupHost />
       </main>
 
       <footer className="store__foot">

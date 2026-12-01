@@ -1,3 +1,13 @@
+> [!IMPORTANT]
+> **نسخة عرض للواجهة ببيانات وهمية.** هذا المستودع واجهة بسطة وحدها تعمل كاملةً على بيانات وهمية داخل المتصفّح: لا خادم ولا قاعدة بيانات ولا حسابات حقيقية ولا دفع. الأزرار تعمل شكلياً (الإضافة إلى السلة، حفظ النماذج، تبديل الحالات) وتُحفظ التغييرات في متصفّحك وحده. الخادم ومنطق العمل في مستودع خاص. الشريط أعلى كل صفحة يبدّل بين **المتجر** و**لوحة التاجر** و**لوحة الإدارة**.
+>
+> **UI demo with mock data.** This repository is the Basta frontend only, running entirely on in-browser mock data — no API, no database, no real accounts, no payments. Buttons work visually (add to cart, saving forms, toggles) and changes are kept in your browser only. The backend and business logic live in a private repository. The bar at the top of every page switches between the **storefront**, the **vendor dashboard** and the **admin dashboard**.
+>
+> ```bash
+> npm install
+> npm run dev        # http://localhost:3000 — no environment variables needed
+> ```
+
 <p align="center">
   <img src="docs/screenshots/banner.png" alt="Basta — a multi-vendor marketplace, built from scratch" width="100%">
 </p>
@@ -6,7 +16,6 @@
   <img src="https://img.shields.io/badge/Next.js_16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16">
   <img src="https://img.shields.io/badge/React_19-149ECA?style=flat-square&logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
-  <img src="https://img.shields.io/badge/TanStack_Query-FF4154?style=flat-square&logo=reactquery&logoColor=white" alt="TanStack Query">
   <img src="https://img.shields.io/badge/NestJS-E0234E?style=flat-square&logo=nestjs&logoColor=white" alt="NestJS">
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
   <img src="https://img.shields.io/badge/Meilisearch-FF5CAA?style=flat-square&logo=meilisearch&logoColor=white" alt="Meilisearch">
@@ -17,8 +26,8 @@ A full multi-vendor marketplace built from scratch: a customer storefront, an in
 
 > [!NOTE]
 > **Personal project** by Marwa Samsoum — designed, planned and built end to end.
-> **This repository holds the web frontend.** The backend (API, database and business logic) lives in a private repository — available on request.
-> **Status:** feature-complete and fully tested locally; not deployed yet.
+> **This repository is a UI demo of the web frontend on mock data.** The backend (API, database and business logic) lives in a private repository — available on request.
+> **Status:** feature-complete and fully tested locally; not deployed yet. The badges above cover the whole project — the backend, search and test suites are in the private repository.
 
 ## Highlights
 
@@ -50,17 +59,17 @@ A full multi-vendor marketplace built from scratch: a customer storefront, an in
 
 | Layer | Tools |
 |---|---|
-| **Frontend (this repo)** | Next.js 16 (App Router), React 19, TypeScript, TanStack Query, Zustand, Sentry |
+| **Frontend (this repo)** | Next.js 16 (App Router), React 19, TypeScript — running on in-browser mock data (`src/mock`) |
 | Backend *(private)* | NestJS, TypeScript, 19 domain modules (catalog, cart, checkout, orders, finance, payments, shipping, …) |
 | Data *(private)* | PostgreSQL, Prisma |
 | Search *(private)* | Meilisearch |
 | Background jobs *(private)* | In-process schedulers over PostgreSQL (stock-reservation expiry, payment reconciliation, notification delivery) |
-| Testing | Vitest (API, unit + integration), Playwright (end-to-end) |
+| Testing *(private)* | Vitest (API, unit + integration), Playwright (end-to-end) |
 
 ## Quality
 
-- **546 documented test cases**, tracked in a QA workbook.
-- **~90 API test files** (unit + integration, on a dedicated test database) and **110+ end-to-end test files**.
+- **994 documented test cases**, tracked in a QA workbook — 992 passed with evidence, 2 skipped by decision.
+- **120+ API test files** (unit + integration) and **160+ end-to-end test files**, in the private repository.
 
 ## Planning
 
@@ -68,12 +77,12 @@ Before writing any code, I planned the project as if it were a real client engag
 
 ## Running the frontend
 
-Requires Node.js 22+ and a running Basta API (private).
+Requires Node.js 22+. No API or environment variables — the demo runs on mock data (`src/mock`).
 
 ```bash
-cp .env.example .env.local   # set NEXT_PUBLIC_API_URL to the API address
 npm install
 npm run dev                  # http://localhost:3000
+npm run build && npm start   # production build
 ```
 
 ---

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, mediaUrl } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
-import { digitsOnly } from '@/lib/digits';
+import { digitsOnly, toLatinDigits } from '@/lib/digits';
 import { Alert, ClearableInput, EmptyState, Field, Spinner, TextArea, TextInput } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useConfirm } from '@/components/confirm';
@@ -13,7 +13,8 @@ import { useLocale, useT } from '@/components/locale';
 import { MAX_IMAGES, ProductImages } from '@/components/product-images';
 import { useOnboarding } from '@/lib/vendor';
 import { formatMoney } from '@/lib/money';
-import { localized, type Locale } from '@/lib/i18n';
+import { localized, nameIn, valueIn, type Locale } from '@/lib/i18n';
+import { ENGLISH_NAME_LETTERS, hasArabicLetters } from '@/lib/english-name';
 import {
   PRODUCT_STATUS,
   PRODUCT_STATUS_EN,
@@ -62,6 +63,8 @@ const DESCRIPTION_MAX = 5000;
 
 /** قيمة الخيار الأخير في قائمة الفئات — يفتح حقل «فئة جديدة» ولا يُحفظ */
 const NEW_CATEGORY = '__new__';
+/** معرّف خانة الاسم الإنجليزي — يُركَّز فيها حين يمنع نقصُها الحفظ */
+const NAME_EN_FIELD = 'vp-name-en';
 
 /** قائمة الخيارات تصير حبوباً ما دامت قصيرة؛ الطويلة تبقى قائمة منسدلة */
 const PILL_LIMIT = 12;
@@ -118,6 +121,10 @@ export function ProductEditor({ productId }: { productId?: string }) {
   const [axisIds, setAxisIds] = useState<string[]>([]);
   /** null = الحقل مغلق؛ نصّ = البائع يكتب اسم فئة جديدة */
   const [newCat, setNewCat] = useState<string | null>(null);
+  /** الاسم الإنجليزي للفئة الجديدة — إلزامي كالعربي (27 نوفمبر 2026) */
+  const [newCatEn, setNewCatEn] = useState('');
+  /** خطأ خانة الاسم الإنجليزي للمنتج بعد محاولة حفظ بلاه — يُمحى بأول حرف */
+  const [nameEnError, setNameEnError] = useState<string | null>(null);
   const [newCatError, setNewCatError] = useState<string | null>(null);
   const [newCatBusy, setNewCatBusy] = useState(false);
   const [product, setProduct] = useState<ProductDetail | null>(null);
@@ -126,9 +133,12 @@ export function ProductEditor({ productId }: { productId?: string }) {
     nameAr: '',
     nameEn: '',
     descriptionAr: '',
+    descriptionEn: '',
     vendorCategoryId: '',
   });
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
+  /** نصّ المواصفة بالإنجليزية (valueTextEn) — للمواصفات النصّية وحدها، اختياري (PARITY-V2) */
+  const [attrValuesEn, setAttrValuesEn] = useState<Record<string, string>>({});
   const [variants, setVariants] = useState<VariantDraft[]>([emptyVariant()]);
 
   // ------------------------------------------------------------ التحميل
@@ -145,7 +155,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
   const seeding = useRef(false);
   const quiet = useRef(false);
   useEffect(() => {
-    onScreen.current = JSON.stringify({ form, attrValues, variants, axisIds });
+    onScreen.current = JSON.stringify({ form, attrValues, attrValuesEn, variants, axisIds });
     if (seeding.current) {
       asLoaded.current = onScreen.current;
       seeding.current = false;
@@ -185,8 +195,14 @@ export function ProductEditor({ productId }: { productId?: string }) {
             nameAr: detail.nameAr,
             nameEn: detail.nameEn ?? '',
             descriptionAr: detail.descriptionAr ?? '',
+            descriptionEn: detail.descriptionEn ?? '',
             vendorCategoryId: detail.vendorCategory?.id ?? '',
           });
+          setAttrValuesEn(
+            Object.fromEntries(
+              detail.attributes.filter((a) => a.valueId === null && a.valueEn).map((a) => [a.attributeId, a.valueEn ?? '']),
+            ),
+          );
           setAxisIds(detail.variants[0]?.options.map((o) => o.attributeId) ?? []);
           setAttrValues(
             Object.fromEntries(
@@ -281,7 +297,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
   const axisChoices = attributes.filter((a) => a.isVariantAxis && a.values.length > 0);
   const axes = axisIds.flatMap((id) => axisChoices.filter((a) => a.attributeId === id));
   const plain = attributes.filter((a) => !a.isVariantAxis);
-  const categoryName = categories.find((c) => c.id === form.vendorCategoryId)?.nameAr ?? null;
+  const chosenCategory = categories.find((c) => c.id === form.vendorCategoryId);
+  const categoryName = chosenCategory ? nameIn(locale, chosenCategory) : null;
   const canPublish = product && product.status !== 'active';
 
   // ------------------------------------------------------------- الحفظ
@@ -294,13 +311,17 @@ export function ProductEditor({ productId }: { productId?: string }) {
         if (attr?.inputType === 'select') return { attributeId, valueId: value };
         if (attr?.inputType === 'number') return { attributeId, number: Number(value) };
         if (attr?.inputType === 'boolean') return { attributeId, boolean: value === 'true' };
-        return { attributeId, text: value };
+        // النصّ الإنجليزي يُرسل مع العربي، والممسوح يمحو — ما يراه البائع هو ما يُحفظ (PARITY-V2)
+        const textEn = attrValuesEn[attributeId]?.trim();
+        return { attributeId, text: value, ...(textEn ? { textEn } : {}) };
       });
 
     return {
       nameAr: form.nameAr,
-      ...(form.nameEn ? { nameEn: form.nameEn } : {}),
-      ...(form.descriptionAr ? { descriptionAr: form.descriptionAr } : {}),
+      // إلزامي منذ 27 نوفمبر 2026 — unsavable يمنع الحفظ بلاه، فيُرسل دائماً
+      nameEn: form.nameEn.trim(),
+      ...(form.descriptionAr.trim() ? { descriptionAr: form.descriptionAr } : isNew ? {} : { descriptionAr: null }),
+      ...(form.descriptionEn.trim() ? { descriptionEn: form.descriptionEn } : isNew ? {} : { descriptionEn: null }),
       ...(form.vendorCategoryId ? { vendorCategoryId: form.vendorCategoryId } : {}),
       attributes: attrs,
       variants: variants.map((v) => ({
@@ -342,13 +363,23 @@ export function ProductEditor({ productId }: { productId?: string }) {
   async function addCategory(): Promise<void> {
     const name = (newCat ?? '').trim();
     if (!name) return;
+    const nameEn = newCatEn.trim();
+    if (!nameEn) {
+      setNewCatError(t('اكتب اسم الفئة بالإنجليزية.', 'Enter the category name in English.'));
+      return;
+    }
+    if (hasArabicLetters(nameEn)) {
+      setNewCatError(t(...ENGLISH_NAME_LETTERS));
+      return;
+    }
     setNewCatBusy(true);
     setNewCatError(null);
     try {
-      const created = await api<VendorCategory>('/vendor/categories', { method: 'POST', body: { nameAr: name } });
+      const created = await api<VendorCategory>('/vendor/categories', { method: 'POST', body: { nameAr: name, nameEn } });
       setCategories([...categories, created]);
       setForm({ ...form, vendorCategoryId: created.id });
       setNewCat(null);
+      setNewCatEn('');
     } catch (err) {
       setNewCatError(err instanceof Error ? err.message : t('تعذّرت إضافة الفئة.', "Couldn't add the category."));
     } finally {
@@ -369,9 +400,34 @@ export function ProductEditor({ productId }: { productId?: string }) {
     if (unset)
       return t(
         `اختر «${unset.nameAr}» لكل متغيّر، أو أزله من «ما يميّز متغيّراتك».`,
-        `Choose “${unset.nameAr}” for every variant, or remove it from “What sets your variants apart”.`,
+        `Choose “${nameIn(locale, unset)}” for every variant, or remove it from “What sets your variants apart”.`,
       );
     return null;
+  }
+
+  /** ما ينقص الاسم الإنجليزي — بحدّ الخادم نفسه (حرفان إلى 200، وبحروف إنجليزية)، أو null */
+  function englishNameProblem(): string | null {
+    const en = form.nameEn.trim();
+    if (!en) return t('اكتب اسم المنتج بالإنجليزية.', 'Enter the product name in English.');
+    if (en.length < 2) return t('الاسم بالإنجليزية: حرفان على الأقل.', 'English name: at least 2 characters.');
+    if (hasArabicLetters(en)) return t(...ENGLISH_NAME_LETTERS);
+    return null;
+  }
+
+  /**
+   * الاسم الإنجليزي (إلزامي منذ 27 نوفمبر 2026، والقديم بلاه يأخذه عند أوّل حفظ) يمنع الحفظ قبل إرساله:
+   * الرسالة تحت الخانة وحدها، والتركيز فيها — لا شريط أحمر أعلى الصفحة يكرّرها (29 نوفمبر 2026)
+   */
+  function blockedByEnglishName(): boolean {
+    const problem = englishNameProblem();
+    setNameEnError(problem);
+    if (!problem) return false;
+    setFailure(null);
+    setNotice(null);
+    const field = document.getElementById(NAME_EN_FIELD);
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+    return true;
   }
 
   /** يكتب ما في النموذج: منتج جديد بلا معرّف، أو تعديل المنتج ذي المعرّف */
@@ -399,6 +455,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
   }
 
   async function save(): Promise<void> {
+    if (blockedByEnglishName()) return;
     const problem = unsavable();
     if (problem) {
       setNotice(null);
@@ -436,6 +493,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
     if (!product) return;
     // يُنشر ما على الشاشة لا آخر حفظ: فئة اختيرت ولم تُحفظ كان النشر يُرفض بـ«اختر فئة»
     // وهي ظاهرة في الحقل والملخّص (J-05، 19 أكتوبر 2026). فالنشر يحفظ أولاً
+    if (blockedByEnglishName()) return;
     const problem = unsavable();
     if (problem) {
       setNotice(null);
@@ -639,11 +697,18 @@ export function ProductEditor({ productId }: { productId?: string }) {
                 onChange={(e) => setForm({ ...form, nameAr: e.target.value })}
               />
               <TextInput
-                label={t('الاسم بالإنجليزية', 'Name in English')}
-                optional
+                label={t('الاسم بالإنجليزية *', 'Name in English *')}
+                id={NAME_EN_FIELD}
+                required
                 dir="ltr"
+                maxLength={200}
+                hint={t('إلزامي — يراه المشتري حين يتصفّح الموقع بالإنجليزية.', 'Required — buyers see it when browsing the site in English.')}
+                error={nameEnError}
                 value={form.nameEn}
-                onChange={(e) => setForm({ ...form, nameEn: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, nameEn: e.target.value });
+                  if (nameEnError) setNameEnError(null);
+                }}
               />
             </div>
             <div className="vp-grid-2">
@@ -662,6 +727,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                     onChange={(e) => {
                       if (e.target.value === NEW_CATEGORY) {
                         setNewCat('');
+                        setNewCatEn('');
                         setNewCatError(null);
                       } else {
                         setForm({ ...form, vendorCategoryId: e.target.value });
@@ -673,7 +739,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                     </option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.nameAr}
+                        {nameIn(locale, c)}
                       </option>
                     ))}
                     <option value={NEW_CATEGORY}>{t('+ إضافة فئة جديدة…', '+ Add a new category…')}</option>
@@ -685,6 +751,9 @@ export function ProductEditor({ productId }: { productId?: string }) {
                   <label className="field__label" htmlFor="vp-new-category">
                     {t('اسم الفئة الجديدة', 'New category name')}
                   </label>
+                  <p className="field__hint">
+                    {t('بالعربية والإنجليزية — الاسمان إلزاميان.', 'In Arabic and English — both names are required.')}
+                  </p>
                   <div className="vp-newcat">
                     <ClearableInput
                       id="vp-new-category"
@@ -692,11 +761,32 @@ export function ProductEditor({ productId }: { productId?: string }) {
                       // يظهر الحقل بطلب البائع نفسه من القائمة — فالتركيز فيه متوقَّع لا مفاجئ
                       autoFocus
                       maxLength={80}
-                      placeholder={t('مثل: قمصان صيفية', 'e.g. Summer shirts')}
+                      dir="rtl"
+                      placeholder={t('بالعربية، مثل: قمصان صيفية', 'Arabic name, e.g. قمصان صيفية')}
                       value={newCat}
-                      aria-invalid={Boolean(newCatError)}
+                      aria-invalid={Boolean(newCatError) && !newCat.trim()}
                       aria-describedby={newCatError ? 'vp-new-category-error' : undefined}
                       onChange={(e) => setNewCat(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void addCategory();
+                        } else if (e.key === 'Escape') {
+                          setNewCat(null);
+                        }
+                      }}
+                    />
+                    <ClearableInput
+                      className="field__control"
+                      dir="ltr"
+                      maxLength={80}
+                      aria-label={t('الفئة الجديدة بالإنجليزية — إلزامي', 'English name of the new category — required')}
+                      aria-required
+                      placeholder={t('بالإنجليزية، مثل: Summer shirts', 'English name, e.g. Summer shirts')}
+                      value={newCatEn}
+                      aria-invalid={Boolean(newCatError) && !newCatEn.trim()}
+                      aria-describedby={newCatError ? 'vp-new-category-error' : undefined}
+                      onChange={(e) => setNewCatEn(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
@@ -749,6 +839,20 @@ export function ProductEditor({ productId }: { productId?: string }) {
               value={form.descriptionAr}
               onChange={(e) => setForm({ ...form, descriptionAr: e.target.value })}
             />
+            {/* يراه المشتري حين يكون الموقع بالإنجليزية؛ الفارغ يُعرض بدله العربي (PARITY-V1) */}
+            <TextArea
+              label={t('الوصف بالإنجليزية', 'Description in English')}
+              optional
+              rows={5}
+              dir="ltr"
+              maxLength={DESCRIPTION_MAX}
+              placeholder={t(
+                'يراه المشتري حين يكون الموقع بالإنجليزية — إن تركته فارغاً ظهر الوصف العربي.',
+                'Buyers see it when the site is in English — leave it empty and the Arabic description is shown.',
+              )}
+              value={form.descriptionEn}
+              onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })}
+            />
           </Section>
 
           <Section
@@ -786,6 +890,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
                     attr={attr}
                     value={attrValues[attr.attributeId] ?? ''}
                     onChange={(value) => setAttrValues({ ...attrValues, [attr.attributeId]: value })}
+                    valueEn={attrValuesEn[attr.attributeId] ?? ''}
+                    onChangeEn={(value) => setAttrValuesEn({ ...attrValuesEn, [attr.attributeId]: value })}
                   />
                 ))}
               </div>
@@ -823,7 +929,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                       onClick={() => toggleAxis(a.attributeId)}
                     >
                       <Icon name={on ? 'check' : 'plus'} size={12} />
-                      {a.nameAr}
+                      {nameIn(locale, a)}
                       <span className="num">{num(a.values.length, locale)}</span>
                     </button>
                   );
@@ -837,7 +943,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                   <tr>
                     {axes.map((a) => (
                       <th key={a.attributeId} scope="col">
-                        {a.nameAr}
+                        {nameIn(locale, a)}
                       </th>
                     ))}
                     <th scope="col">SKU</th>
@@ -859,10 +965,10 @@ export function ProductEditor({ productId }: { productId?: string }) {
                   {variants.map((v, i) => (
                     <tr key={v.id ?? `new-${i}`}>
                       {axes.map((a) => (
-                        <td key={a.attributeId} data-label={a.nameAr}>
+                        <td key={a.attributeId} data-label={nameIn(locale, a)}>
                           <select
                             className="field__control vp-cell"
-                            aria-label={t(`${a.nameAr} للمتغيّر ${num(i + 1)}`, `${a.nameAr} for variant ${num(i + 1, locale)}`)}
+                            aria-label={t(`${a.nameAr} للمتغيّر ${num(i + 1)}`, `${nameIn(locale, a)} for variant ${num(i + 1, locale)}`)}
                             value={v.options[a.attributeId] ?? ''}
                             onChange={(e) =>
                               update(i, { options: { ...v.options, [a.attributeId]: e.target.value } })
@@ -871,7 +977,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                             <option value="">—</option>
                             {a.values.map((val) => (
                               <option key={val.id} value={val.id}>
-                                {val.valueAr}
+                                {valueIn(locale, val)}
                               </option>
                             ))}
                           </select>
@@ -893,7 +999,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                           inputMode="decimal"
                           aria-label={t(`السعر للمتغيّر ${num(i + 1)}`, `Price for variant ${num(i + 1, locale)}`)}
                           value={v.price}
-                          onChange={(e) => update(i, { price: e.target.value })}
+                          onChange={(e) => update(i, { price: toLatinDigits(e.target.value) })}
                         />
                       </td>
                       <td data-label={t('قبل الخصم', 'Before discount')}>
@@ -904,7 +1010,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                           placeholder="—"
                           aria-label={t(`السعر قبل الخصم للمتغيّر ${num(i + 1)}`, `Price before discount for variant ${num(i + 1, locale)}`)}
                           value={v.compareAtPrice}
-                          onChange={(e) => update(i, { compareAtPrice: e.target.value })}
+                          onChange={(e) => update(i, { compareAtPrice: toLatinDigits(e.target.value) })}
                         />
                       </td>
                       <td data-label={t('الكمية', 'Quantity')}>
@@ -1091,16 +1197,21 @@ function AttrField({
   attr,
   value,
   onChange,
+  valueEn,
+  onChangeEn,
 }: {
   attr: Attribute;
   value: string;
   onChange: (value: string) => void;
+  /** نصّ المواصفة بالإنجليزية — للنصّية وحدها */
+  valueEn: string;
+  onChangeEn: (value: string) => void;
 }) {
   const t = useT();
   const locale = useLocale();
   const id = useId();
   const labelId = `${id}-label`;
-  const label = attr.nameAr;
+  const label = nameIn(locale, attr);
   const pills = attr.inputType === 'select' && attr.values.length <= PILL_LIMIT;
   const grouped = pills || attr.inputType === 'boolean';
 
@@ -1129,7 +1240,7 @@ function AttrField({
               aria-pressed={value === v.id}
               onClick={() => onChange(value === v.id ? '' : v.id)}
             >
-              {v.valueAr}
+              {valueIn(locale, v)}
             </button>
           ))}
         </div>
@@ -1162,10 +1273,24 @@ function AttrField({
           <option value="">—</option>
           {attr.values.map((v) => (
             <option key={v.id} value={v.id}>
-              {v.valueAr}
+              {valueIn(locale, v)}
             </option>
           ))}
         </select>
+      ) : attr.inputType === 'text' ? (
+        <>
+          <ClearableInput id={id} className="field__control" inputMode="text" value={value} onChange={(e) => onChange(e.target.value)} />
+          {/* القيمة الإنجليزية تظهر للمشتري حين يكون الموقع بالإنجليزية؛ الفارغة يظهر بدلها العربي (PARITY-V2) */}
+          <ClearableInput
+            className="field__control vp-attr__en"
+            dir="ltr"
+            inputMode="text"
+            aria-label={t(`${attr.nameAr} بالإنجليزية · اختياري`, `${label} in English · optional`)}
+            placeholder={t('بالإنجليزية · اختياري', 'In English · optional')}
+            value={valueEn}
+            onChange={(e) => onChangeEn(e.target.value)}
+          />
+        </>
       ) : (
         <ClearableInput
           id={id}

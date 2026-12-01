@@ -19,6 +19,8 @@ interface Banner {
   imageUrl: string;
   linkUrl: string | null;
   titleAr: string | null;
+  /** العنوان بالإنجليزية — اختياري (27 نوفمبر 2026) */
+  titleEn: string | null;
   sort: number;
   startsAt: string | null;
   endsAt: string | null;
@@ -67,12 +69,13 @@ export default function AdminStorefrontPage() {
   const banners = useAdminList<Banner, { counts: Record<Filter, number>; placements: Record<string, number> }>(`/admin/banners?${bq}`, (b) => b.id);
   const featured = useAdminData<{ id: string; nameAr: string | null; vendor: string | null; active: boolean }[]>('/admin/storefront/featured');
   const [productSearch, setProductSearch] = useState('');
-  const pq = new URLSearchParams({ status: 'active', pageSize: '20', ...(productSearch.trim() ? { search: productSearch.trim() } : {}) });
-  const products = useAdminData<{ items: { id: string; nameAr: string; vendor: { nameAr: string } }[]; total: number }>(`/admin/products?${pq}`);
+  // منتقي المميّز بصلاحية المحتوى لا الكتالوج — مدير المحتوى وحده كان يرى «…» (ACFG-053)
+  const pq = new URLSearchParams(productSearch.trim() ? { search: productSearch.trim() } : {});
+  const products = useAdminData<{ items: { id: string; nameAr: string; vendor: { nameAr: string } }[]; total: number }>(`/admin/products/picker?${pq}`);
   const act = useAction();
   // رسالة المميّز عنده: تحت مئات اللافتات كان رفضه يظهر أعلى الصفحة فلا يُرى
   const featuredAct = useAction();
-  const [draft, setDraft] = useState({ placement: 'home_hero', titleAr: '', linkUrl: '/shops', imageKey: '', imageUrl: '', startsAt: '', endsAt: '' });
+  const [draft, setDraft] = useState({ placement: 'home_hero', titleAr: '', titleEn: '', linkUrl: '/shops', imageKey: '', imageUrl: '', startsAt: '', endsAt: '' });
   const [showNew, setShowNew] = useState(false);
 
   const upload = async (file: File) => {
@@ -88,6 +91,8 @@ export default function AdminStorefrontPage() {
       featured.reload();
     }, t('حُفظ المميّز.', 'Featured products saved.'));
 
+  // نهاية قبل البداية لا تظهر أبداً — تُمنع قبل الإرسال كما يرفضها الخادم (ACFG-051)
+  const backwards = !!draft.startsAt && !!draft.endsAt && new Date(draft.endsAt) <= new Date(draft.startsAt);
   if (!banners.data) return <Loading error={banners.error} forbidden={banners.forbidden} />;
   const all = banners.data;
   // ما لم يعد منشوراً يظهر معلَّماً ويبقى في كل حفظ، فيرفضه الخادم «كل المميّز منتجات منشورة.» حتى
@@ -161,6 +166,13 @@ export default function AdminStorefrontPage() {
               <ClearableInput className="field__control" value={draft.titleAr} onChange={(e) => setDraft({ ...draft, titleAr: e.target.value })} />
             </label>
             <label className="field">
+              <span className="field__label">
+                {t('العنوان بالإنجليزية', 'Title in English')}
+                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+              </span>
+              <ClearableInput className="field__control" dir="ltr" lang="en" maxLength={120} value={draft.titleEn} onChange={(e) => setDraft({ ...draft, titleEn: e.target.value })} />
+            </label>
+            <label className="field">
               <span className="field__label">{t('الرابط (مسار داخلي)', 'Link (internal path)')}</span>
               <ClearableInput className="field__control num" dir="ltr" value={draft.linkUrl} onChange={(e) => setDraft({ ...draft, linkUrl: e.target.value })} />
             </label>
@@ -177,11 +189,16 @@ export default function AdminStorefrontPage() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={media(draft.imageUrl) ?? ''} alt={t('معاينة', 'Preview')} className="ac2-preview-img" />
           ) : null}
+          {backwards ? (
+            <span className="field__error" role="alert">
+              {t('تاريخ النهاية قبل تاريخ البداية.', 'The end date is before the start date.')}
+            </span>
+          ) : null}
           <div className="ac2-form__actions">
             <button
               type="button"
               className="btn btn--primary"
-              disabled={act.busy || !draft.imageKey}
+              disabled={act.busy || !draft.imageKey || backwards}
               onClick={() =>
                 void act.run(async () => {
                   await api('/admin/banners', {
@@ -190,6 +207,7 @@ export default function AdminStorefrontPage() {
                       placement: draft.placement,
                       imageKey: draft.imageKey,
                       titleAr: draft.titleAr || null,
+                      titleEn: draft.titleEn || null,
                       linkUrl: draft.linkUrl || null,
                       // في آخر موضعها — بعدد لافتاته كلها لا بما في الصفحة
                       sort: perPlacement[draft.placement] ?? 0,
@@ -198,7 +216,7 @@ export default function AdminStorefrontPage() {
                       ...(draft.endsAt ? { endsAt: new Date(draft.endsAt).toISOString() } : {}),
                     },
                   });
-                  setDraft({ ...draft, imageKey: '', imageUrl: '', titleAr: '' });
+                  setDraft({ ...draft, imageKey: '', imageUrl: '', titleAr: '', titleEn: '' });
                   banners.reload();
                 }, t('نُشرت اللافتة.', 'Banner published.'))
               }
@@ -232,7 +250,7 @@ export default function AdminStorefrontPage() {
         </EmptyState>
       ) : (
         <div className="ac2-col">
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('اللافتات', 'Banners')}>
             <table className="table">
               <thead>
                 <tr>
@@ -303,7 +321,7 @@ export default function AdminStorefrontPage() {
                           void act.run(async () => {
                             await api(`/admin/banners/${b.id}`, {
                               method: 'PATCH',
-                              body: { placement: b.placement, imageKey: b.imageKey, linkUrl: b.linkUrl, titleAr: b.titleAr, sort: b.sort, startsAt: b.startsAt, endsAt: b.endsAt, isActive: !b.isActive },
+                              body: { placement: b.placement, imageKey: b.imageKey, linkUrl: b.linkUrl, titleAr: b.titleAr, titleEn: b.titleEn, sort: b.sort, startsAt: b.startsAt, endsAt: b.endsAt, isActive: !b.isActive },
                             });
                             banners.reload();
                           })

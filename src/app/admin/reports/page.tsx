@@ -233,7 +233,7 @@ export default function AdminReportsPage() {
                   {t('تظهر الأرقام هنا بمجرّد وجود طلبات مدفوعة. جرّب فترة أطول.', 'Numbers appear here as soon as there are paid orders. Try a longer period.')}
                 </EmptyState>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المبيعات حسب العملة', 'Sales by currency')}>
                   <table className="table">
                     <thead>
                       <tr>
@@ -269,7 +269,7 @@ export default function AdminReportsPage() {
               {t('تظهر الأرقام هنا بمجرّد وجود طلبات مدفوعة. جرّب فترة أطول.', 'Numbers appear here as soon as there are paid orders. Try a longer period.')}
             </EmptyState>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المبيعات حسب المتجر', 'Sales by shop')}>
               <table className="table">
                 <thead>
                   <tr>

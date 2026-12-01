@@ -22,6 +22,8 @@ const EVENTS: Record<string, Omit<InboxEvent, 'title'> & { title: Bilingual }> =
   low_stock: { title: { ar: 'مخزون قارب النفاد', en: 'Stock running low' }, icon: 'boxes', tone: 'warning', kind: 'stock' },
   payout_paid: { title: { ar: 'حُوِّل مبلغ إلى حسابك', en: 'Money was transferred to your account' }, icon: 'check-circle', tone: 'money', kind: 'payout' },
   payout_rejected: { title: { ar: 'رُفض طلب سحب', en: 'A payout request was rejected' }, icon: 'wallet', tone: 'danger', kind: 'payout' },
+  // «أعلن عنه للمتاجر» عند نشر رمز خصم العمولة (27 نوفمبر 2026) — الرابط إلى المحفظة والرمز مكتوب
+  commission_code_offer: { title: { ar: 'رمز خصم على العمولة', en: 'Commission discount code' }, icon: 'wallet', tone: 'money', kind: 'payout' },
   vendor_approved: { title: { ar: 'اعتُمد متجرك', en: 'Your shop was approved' }, icon: 'check-circle', tone: 'success', kind: 'store' },
   vendor_rejected: { title: { ar: 'طلب انضمامك يحتاج تعديلاً', en: 'Your application needs changes' }, icon: 'store', tone: 'warning', kind: 'store' },
   vendor_document_rejected: { title: { ar: 'رُفضت وثيقة من طلبك', en: 'A document in your application was rejected' }, icon: 'file', tone: 'warning', kind: 'store' },

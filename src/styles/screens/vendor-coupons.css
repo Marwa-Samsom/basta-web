@@ -1,0 +1,84 @@
+/* «الكوبونات» في لوحة المتجر، وخانة رمز خصم العمولة في «المحفظة» — 19 نوفمبر 2026 */
+
+.vcp-callout {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+/*
+ * صفّان، وكلّ صفّ يملأ العرض بخانات متساوية (30 نوفمبر 2026): كانت شبكة واحدة تترك الصفّ الثاني
+ * ناقصاً بفراغ في آخره، وخانتا التاريخ أضيق من «31 ديسمبر 2026 · 00:00» فتنزل الساعة سطراً وتعلو
+ * عن جاراتها. auto-fit يمدّ الخانات لتملأ الصفّ، وعلى الشاشة الضيّقة تنزل خانة أو اثنتان للسطر التالي.
+ */
+.vcp-form {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+.vcp-form__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.vcp-form__row:last-child { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.vcp-form .date-field { display: block; min-inline-size: 0; }
+
+.vcp-actions,
+.vcp-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.vcp-row-actions { justify-content: flex-end; }
+
+.vcp-code {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.vcp-muted { color: var(--text-muted); }
+
+.vcp-usage { white-space: nowrap; }
+
+/* خانة «عندك رمز خصم على العمولة؟» */
+.vcp-commission {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.vcp-commission__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.vcp-commission__row .field {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+.vcp-commission__rate {
+  font-weight: 600;
+}
+
+/* «نافذة إعلانية» في لوحة المتجر — معاينة الصورة، وحملة الكوبون (21 نوفمبر 2026) */
+.vpp-preview {
+  display: block;
+  max-inline-size: 320px;
+  inline-size: 100%;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.vcp-campaign {
+  display: block;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.vcp-campaign-field { max-inline-size: 420px; }

@@ -524,6 +524,7 @@
 .sd-pager__page:hover { background: var(--surface-sunken); color: var(--text-strong); }
 .sd-pager__page[aria-current='page'] { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); }
 .sd-pager__shown { font-size: var(--text-xs); color: var(--text-muted); }
+.sd-pager__gap { align-self: center; color: var(--text-muted); padding-inline: 2px; }
 
 /* ------------------------------------------------------------ ST-05 بلا نتائج */
 
@@ -539,6 +540,10 @@
 }
 .sd-noresults__title { font-size: var(--text-xl); line-height: 1.4; overflow-wrap: anywhere; }
 .sd-noresults__body { font-size: var(--text-base); color: var(--text-body); line-height: 1.8; }
+/* «هل تقصد…؟» — الأسماء روابط بلون العلامة كروابط الأقسام (29 نوفمبر 2026) */
+.sd-noresults__dym { font-size: var(--text-base); color: var(--text-body); line-height: 1.8; overflow-wrap: anywhere; }
+.sd-noresults__dym-link { color: var(--brand-text); font-weight: var(--weight-semi); text-decoration: underline; text-underline-offset: 3px; }
+.sd-noresults__dym-link:hover { text-decoration-thickness: 2px; }
 .sd-noresults__tips {
   margin: 0;
   padding-inline-start: var(--space-5);
@@ -1039,28 +1044,7 @@
 .sd-infocard__title .icon { color: var(--text-muted); }
 .sd-infocard__body { font-size: var(--text-sm); color: var(--text-body); line-height: 1.8; white-space: pre-line; }
 
-/* ------------------------------------------------------------ SH-05 غير موجودة */
-
-.sd-404 {
-  min-height: 100dvh;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 18px;
-  padding: 70px var(--space-8) 80px;
-  text-align: center;
-  background: var(--surface-page);
-}
-.sd-404__code {
-  font-size: calc(var(--text-3xl) * 1.7);
-  font-weight: var(--weight-semi);
-  color: var(--brand);
-  line-height: 1;
-}
-.sd-404__title { font-size: var(--text-2xl); }
-.sd-404__body { font-size: var(--text-base); color: var(--text-muted); max-inline-size: 54ch; line-height: 1.8; }
-.sd-404__search { display: flex; inline-size: min(520px, 100%); margin-block-start: var(--space-1); text-align: start; }
-.sd-404__actions { display: flex; gap: var(--space-3); flex-wrap: wrap; justify-content: center; margin-block-start: 6px; }
+/* SH-05 «غير موجودة» انتقلت إلى globals.css — تُرسم بتنسيق الجذر وحده (30 نوفمبر 2026) */
 
 /* ------------------------------------------------------------ الشاشات الأضيق */
 
@@ -1162,9 +1146,6 @@
   .sd-shop__id { padding-block-start: 0; flex-basis: 100%; }
   .sd-shop__name { font-size: var(--text-xl); }
 
-  .sd-404 { padding: var(--space-12) var(--space-4); }
-  .sd-404__code { font-size: var(--text-3xl); }
-  .sd-404__title { font-size: var(--text-xl); }
 }
 
 /* ST-23: القلب زرّ رابع في صفّ الشراء، وعرض 400 لا يتّسع لأربعة في سطر
@@ -1176,3 +1157,36 @@
   .sd-buy__row .wish-heart { margin-inline-start: auto; }
   .store:has(.sd-buy) .store__foot { padding-block-end: 180px; }
 }
+
+/* الشعار والغلاف (VD-05، VON-064) مكان الأيقونة والغلاف الفارغ */
+.sd-shop__cover[data-filled] { overflow: hidden; }
+.sd-shop__cover img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.sd-shop__logo[data-filled],
+.sd-shopcard__logo[data-filled],
+.sd-tile__icon[data-filled] { overflow: hidden; background: var(--surface-card); }
+.sd-shop__logo img,
+.sd-shopcard__logo img,
+.sd-tile__icon img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+
+/* صفحة الحملة — يصلها زرّ «شوف العروض» في نافذتها (21 نوفمبر 2026): كوبونات المتاجر المشاركة
+   بطاقات صغيرة باسم المتجر وقيمة الخصم والرمز، ثم منتجات الحملة بالشبكة نفسها */
+.sd-campaign-page__head { flex-wrap: wrap; }
+.sd-campaign-coupons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.sd-campaign-coupons__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px dashed var(--brand-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+}
+.sd-campaign-coupons__shop { font-weight: var(--weight-bold); color: var(--text-strong); }
+.sd-campaign-coupons__value { color: var(--brand-text); font-weight: var(--weight-semi); }

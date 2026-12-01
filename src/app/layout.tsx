@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
 import { connection } from 'next/server';
 // الخطوط مستضافة ذاتياً: سياسة المحتوى لا تسمح بخطوط من أصل آخر، والمشروع محلي
 // بلا اعتماد على شبكة خارجية.
@@ -17,7 +16,9 @@ import './globals.css';
 // أنماط الحساب والصفحات المشتركة (الدخول، التسجيل، بلا اتصال، الخطأ) — تظهر خارج
 // الأقسام كلها. أنماط كل قسم تُستورد في قشرته وحدها: المشتري لا ينزّل أنماط اللوحات.
 import '@/styles/screens/account-shared.css';
+import '@/styles/demo-bar.css';
 import { ConfirmProvider } from '@/components/confirm';
+import { DemoBar } from '@/components/demo-bar';
 import { IconSprite } from '@/components/icons';
 import { LocaleProvider } from '@/components/locale';
 import { SessionExpiredRedirect } from '@/components/session-expired';
@@ -53,20 +54,21 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // كل صفحة تُصيَّر عند الطلب: سياسة المحتوى تحمل nonce جديداً لكل طلب
-  // (src/proxy.ts)، وصفحة مبنية سلفاً لا تعرفه فتُحجب سكربتاتها كلها
+  // كل صفحة تُصيَّر عند الطلب: اللغة والعملة من الكوكي
   await connection();
-  const [nonce, locale] = await Promise.all([headers().then((h) => h.get('x-nonce') ?? undefined), pageLocale()]);
+  const locale = await pageLocale();
   // lang و dir على عنصر html — أساس RTL لا خاصية CSS، ومن كوكي زرّ اللغة (lib/i18n).
   // و data-theme يضعه سكربت الوضع قبل الترطيب، فيختلف عن مصدر الخادم عمداً (lib/theme)
   return (
     <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
       <head>
-        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       </head>
       <body>
         <IconSprite />
         <LocaleProvider locale={locale}>
+          {/* نسخة العرض: شريط التبديل بين الأقسام فوق كل صفحة */}
+          <DemoBar />
           {/* نافذة تأكيد واحدة للموقع كله بلغة الصفحة — بدل window.confirm (components/confirm) */}
           <ConfirmProvider>{children}</ConfirmProvider>
           <SessionExpiredRedirect />

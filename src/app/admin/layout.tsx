@@ -41,6 +41,8 @@ const NAV: { href: string; label: string; en: string; icon: IconName; perm?: str
   { href: '/admin/attributes', label: 'الخصائص', en: 'Attributes', icon: 'list', perm: 'catalog.manage', group: 'الكتالوج والمحتوى' },
   { href: '/admin/coupons', label: 'الكوبونات', en: 'Coupons', icon: 'star', perm: 'coupons.manage', group: 'الكتالوج والمحتوى' },
   { href: '/admin/campaigns', label: 'الحملات', en: 'Campaigns', icon: 'chart', perm: 'content.manage', group: 'الكتالوج والمحتوى' },
+  // إعلانات الإدارة للمتاجر ونوافذ المتاجر لزوّارها (21 نوفمبر 2026)
+  { href: '/admin/announcements', label: 'الإعلانات', en: 'Announcements', icon: 'bell', perm: 'content.manage', group: 'الكتالوج والمحتوى' },
   { href: '/admin/storefront', label: 'الواجهة واللافتات', en: 'Storefront & banners', icon: 'image', perm: 'content.manage', group: 'الكتالوج والمحتوى' },
   { href: '/admin/pages', label: 'صفحات المحتوى', en: 'Content pages', icon: 'file', perm: 'content.manage', group: 'الكتالوج والمحتوى' },
   { href: '/admin/notifications/templates', label: 'قوالب الإشعارات', en: 'Notification templates', icon: 'msg', perm: 'content.manage', group: 'الكتالوج والمحتوى' },

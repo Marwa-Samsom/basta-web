@@ -191,7 +191,7 @@ function VendorOrders() {
                   )}
             </EmptyState>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الطلبات', 'Orders')}>
               <table className="table vm-table">
                 <thead>
                   <tr>

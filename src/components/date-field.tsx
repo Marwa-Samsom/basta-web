@@ -138,7 +138,9 @@ export function DateField({
       return { y: next.getUTCFullYear(), m: next.getUTCMonth(), d: 1 };
     });
 
-  const shown = selected ? `${fmt.full.format(utc(selected))}${time ? ` · ${time[0]}:${time[1]}` : ''}` : '';
+  const day = selected ? fmt.full.format(utc(selected)) : '';
+  const clock = selected && time ? `${time[0]}:${time[1]}` : '';
+  const shown = day && clock ? `${day} · ${clock}` : day;
 
   return (
     <div
@@ -165,7 +167,20 @@ export function DateField({
       >
         <Icon name="calendar" size={16} />
         <span className="date-field__value" data-empty={!shown || undefined}>
-          {shown || t('اختر تاريخاً', 'Pick a date')}
+          {/* التاريخ والساعة قطعتان: في خانة ضيّقة تنزل الساعة لسطر تحته بدل أن تخرج من حدّ الخانة */}
+          {day ? (
+            <>
+              <span className="date-field__day">{day}</span>
+              {clock && (
+                <>
+                  {' '}
+                  <span className="date-field__clock">{clock}</span>
+                </>
+              )}
+            </>
+          ) : (
+            t('اختر تاريخاً', 'Pick a date')
+          )}
         </span>
       </button>
 

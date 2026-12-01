@@ -6,7 +6,7 @@ import { AdminHeader, Empty, Loading, MoreButton, SearchBox, SortButton, Tabs } 
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn, textIn } from '@/lib/i18n';
 import { media, PRODUCT_STATUS, PRODUCT_STATUS_EN, TONE, useAdminList } from '@/lib/admin';
 import { PRODUCTS, counted } from '@/lib/arabic-count';
 import { money, when } from '@/lib/orders';
@@ -14,11 +14,13 @@ import { money, when } from '@/lib/orders';
 interface Item {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   status: string;
   rejectReason: string | null;
-  vendor: { id: string; nameAr: string; status: string };
+  vendor: { id: string; nameAr: string; nameEn?: string | null; status: string };
   /** فئة المنتج في متجره — null إن لم يضعه البائع في فئة */
   vendorCategoryNameAr: string | null;
+  vendorCategoryNameEn?: string | null;
   variantCount: number;
   priceFrom: { minorUnits: string; currency: string } | null;
   thumbnail: string | null;
@@ -93,10 +95,10 @@ export default function AdminProductsPage() {
                     {thumb ? <img src={thumb} alt="" width={42} height={42} /> : <Icon name="image" size={19} />}
                   </span>
                   <span className="ao-pitem__text">
-                    <span className="ao-pitem__name">{p.nameAr}</span>
+                    <span className="ao-pitem__name">{nameIn(locale, p)}</span>
                     <span className="ao-pitem__sub">
-                      {p.vendor.nameAr}
-                      {p.vendorCategoryNameAr ? ` · ${p.vendorCategoryNameAr}` : ''}
+                      {nameIn(locale, p.vendor)}
+                      {p.vendorCategoryNameAr ? ` · ${textIn(locale, p.vendorCategoryNameAr, p.vendorCategoryNameEn)}` : ''}
                     </span>
                     <span className="ao-pitem__tags">
                       <span className={`badge ${TONE[p.status] ?? ''}`}>{productStatus[p.status] ?? p.status}</span>

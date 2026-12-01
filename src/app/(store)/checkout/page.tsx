@@ -3,11 +3,11 @@
 import '@/styles/screens/account-area.css';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { Alert, Field, PageHead, Spinner, TextInput } from '@/components/ui';
-import { addressLine, addressTitle, type SavedAddress } from '@/lib/addresses';
+import { Alert, EmptyState, Field, PageHead, Spinner, TextInput } from '@/components/ui';
+import { addressLine, addressTitle, buildingPart, streetPart, type SavedAddress } from '@/lib/addresses';
 import { api, ApiError, session } from '@/lib/api';
 import { CART_EVENT, cartApi, cartHeaders, type CartView } from '@/lib/cart';
 import { RegionSelect } from '@/components/region-select';
@@ -98,9 +98,10 @@ function writeDraft(address: AddressForm | null): void {
  * البناء»، والطابق يلحق المبنى. حدود حقول الدفع (200 و 80) لا تُتجاوز —
  * إن طال الدمج بقي الشارع وحده.
  */
-function fieldsOf(a: SavedAddress) {
-  const street = [a.area, a.street].filter(Boolean).join('، ');
-  const building = [a.building, a.floor ? `الطابق ${a.floor}` : null].filter(Boolean).join('، ');
+function fieldsOf(a: SavedAddress, locale: Locale) {
+  // بلغة الواجهة: مشترٍ بالإنجليزية لا يُكتب في عنوان طلبه «الطابق» ولا «،» (PARITY-S1)
+  const street = streetPart(a, locale);
+  const building = buildingPart(a, locale);
   return {
     recipientName: a.recipientName,
     phone: a.phone,
@@ -221,6 +222,16 @@ function CheckoutForm() {
   // العناوين المحفوظة للداخل — تملأ الحقول نفسها ولا تغيّر شيئاً في الدفع
   const [saved, setSaved] = useState<SavedAddress[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
+  /**
+   * السلة فارغة (أو لا سلة): كانت الصفحة تحسب إجمالي 0.000 بلا موانع فيتفعّل «ادفع» ثم
+   * يرفض الخادم «السلة فارغة.» (CHK-049). تُقرأ عند الفتح والرجوع وكلما تغيّرت السلة.
+   */
+  const [cartEmpty, setCartEmpty] = useState(false);
+  /** آخر حقول مرسومة — ليعرف جلب العناوين عند الرجوع هل الحقول فارغة الآن */
+  const current = useRef(address);
+  useEffect(() => {
+    current.current = address;
+  }, [address]);
 
   const addressKey = [address.country, address.region.trim(), address.city.trim()].join('|');
   const quote = quoted && quoted.key === addressKey ? quoted.view : null;
@@ -238,7 +249,7 @@ function CheckoutForm() {
   };
 
   const pick = (a: SavedAddress) => {
-    setAddress(fieldsOf(a));
+    setAddress(fieldsOf(a, locale));
     setPicked(a.id);
   };
 
@@ -248,6 +259,23 @@ function CheckoutForm() {
   };
 
   const returned = useReturnTick();
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      void cartApi
+        .get()
+        .then((c) => {
+          if (alive) setCartEmpty(!c || c.itemCount === 0);
+        })
+        .catch(() => undefined);
+    read();
+    window.addEventListener(CART_EVENT, read);
+    return () => {
+      alive = false;
+      window.removeEventListener(CART_EVENT, read);
+    };
+  }, [returned]);
+
   useEffect(() => {
     let alive = true;
     api<PaymentMethod>('/checkout/payment-method')
@@ -271,16 +299,21 @@ function CheckoutForm() {
         // الافتراضي يُملأ مسبقاً ما دامت الحقول فارغة — لا يُكتب فوق ما كتبه المشتري، ولا فوق مسوّدته
         const def = items.find((i) => i.isDefault);
         if (!def || restored) return;
-        setAddress((cur) =>
-          cur.recipientName || cur.region || cur.city || cur.street ? cur : { ...fieldsOf(def), phone: cur.phone || def.phone },
-        );
+        /**
+         * البطاقة تُختار حين يملأ الافتراضي حقولاً فارغة وحده. الجلب يُعاد عند الرجوع إلى التبويب،
+         * وكان يختار الافتراضي من جديد بعد أن عدّل المشتري المدينة (التعديل يلغي الاختيار)،
+         * فتبدو بطاقة مختارة والحقول عنوان آخر (CHK-039).
+         */
+        const cur = current.current;
+        if (cur.recipientName || cur.region || cur.city || cur.street) return;
+        setAddress({ ...fieldsOf(def, locale), phone: cur.phone || def.phone });
         setPicked((p) => p ?? def.id);
       })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [restored, returned]);
+  }, [restored, returned, locale]);
 
   // كل تعديل يُحفظ في التبويب — يعود بعد «أعد المحاولة» أو إعادة تحميل الصفحة
   useEffect(() => writeDraft(address), [address]);
@@ -290,6 +323,7 @@ function CheckoutForm() {
     setError(null);
     try {
       const q = await cartApi.quote({ country: address.country, region: address.region, city: address.city });
+      setCartEmpty(q.itemCount === 0);
       priced(q, address);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('تعذّر حساب الشحن.', "Couldn't calculate shipping."));
@@ -371,7 +405,7 @@ function CheckoutForm() {
   ].filter((m): m is string => m !== null);
   // التحويل بلا بيانات حساب مضبوطة يُرفض في الخادم — الزر لا يَعِد بما لن يقبله
   const ready =
-    quote !== null && blockers.length === 0 && missing.length === 0 && payment !== null && (!transfer || transfer.ready);
+    !cartEmpty && quote !== null && quote.itemCount > 0 && blockers.length === 0 && missing.length === 0 && payment !== null && (!transfer || transfer.ready);
 
   // الخطوة الحالية: أوّل خطوة لم تكتمل. الدفع مختار دائماً، فحين يُحسب الشحن بلا موانع تصير المراجعة هي الحالية
   const step = !contactOk ? 1 : quote === null ? 2 : blockers.length > 0 ? 3 : 5;
@@ -380,6 +414,19 @@ function CheckoutForm() {
   return (
     <div className="sp-page">
       <PageHead title={t('إتمام الشراء', 'Checkout')} />
+      {cartEmpty ? (
+        <EmptyState
+          icon="cart"
+          title={t('سلّتك فارغة', 'Your cart is empty')}
+          actions={
+            <Link className="btn btn--primary" href="/">
+              {t('تصفّح المنتجات', 'Browse products')}
+            </Link>
+          }
+        >
+          {t('لا شيء تدفع ثمنه بعد — أضف ما يعجبك من المتاجر ثم عُد إلى هنا.', 'Nothing to pay for yet — add what you like from the shops, then come back here.')}
+        </EmptyState>
+      ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {/* موانع حساب قديم لعنوان تغيّر لا تُعرض — تُحسب من جديد مع الشحن */}
       {blockers.length > 0 && !stale ? (
@@ -474,14 +521,17 @@ function CheckoutForm() {
                 <TextInput label={t('الشارع ورقم البناء', 'Street and building number')} value={address.street} onChange={set('street')} />
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy || !address.region || !address.city}
-              onClick={() => void calculate()}
-            >
-              {t('احسب الشحن', 'Calculate shipping')}
-            </button>
+            {/* سلة فارغة: لا شحن يُحسب ولا إجمالي صفر يُعرض */}
+            {cartEmpty ? null : (
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={busy || !address.region || !address.city}
+                onClick={() => void calculate()}
+              >
+                {t('احسب الشحن', 'Calculate shipping')}
+              </button>
+            )}
             {stale ? (
               <p className="sp-note" role="status">
                 <Icon name="info" size={14} />

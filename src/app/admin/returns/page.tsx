@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { TONE, useAction, useAdminList } from '@/lib/admin';
 import { labelOf, money, REFUND_STATUS, REFUND_STATUS_EN, RETURN_REASONS, RETURN_REASONS_EN, when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn } from '@/lib/i18n';
 
 interface ReturnRow {
   id: string;
@@ -17,7 +17,7 @@ interface ReturnRow {
   status: string;
   requestedAt: string;
   itemsJson: { orderItemId: string; qty: number }[];
-  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string } };
+  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string; nameEn?: string | null } };
 }
 
 interface RefundRow {
@@ -32,7 +32,7 @@ interface RefundRow {
   providerRefundId: string | null;
   createdAt: string;
   vendorNegative: string | null;
-  subOrder: { subOrderNumber: string; settlementCurrency: string; vendor: { nameAr: string } };
+  subOrder: { subOrderNumber: string; settlementCurrency: string; vendor: { nameAr: string; nameEn?: string | null } };
 }
 
 const RETURN_STATUS: Record<string, string> = { requested: 'بانتظار البائع', received: 'استُلم', rejected: 'رُفض' };
@@ -132,7 +132,7 @@ export default function AdminReturnsPage() {
                     <tr key={r.id}>
                       <td className="num ao-strong">{r.subOrder.subOrderNumber}</td>
                       <td data-label={t('المتجر', 'Shop')} className="ao-strong">
-                        {r.subOrder.vendor.nameAr}
+                        {nameIn(locale, r.subOrder.vendor)}
                       </td>
                       <td data-label={t('السبب', 'Reason')} className="wrap">
                         <span className="ao-stack">
@@ -220,7 +220,7 @@ export default function AdminReturnsPage() {
                           <span className="ao-rownote">
                             <Icon name="alert" size={13} />
                             <span>
-                              {t('رصيد', 'Balance of')} {r.subOrder.vendor.nameAr} {t('سالب:', 'is negative:')}{' '}
+                              {t('رصيد', 'Balance of')} {nameIn(locale, r.subOrder.vendor)} {t('سالب:', 'is negative:')}{' '}
                               <span className="num">{money(r.vendorNegative, r.subOrder.settlementCurrency, locale)}</span>
                             </span>
                           </span>

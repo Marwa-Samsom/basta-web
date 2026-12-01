@@ -7,7 +7,7 @@ import { useLocale, useT } from '@/components/locale';
 import { ProductGrid } from '@/components/product-card';
 import { EmptyState, PageHead, Spinner } from '@/components/ui';
 import { priceLabel, useProductPages, type Fetched } from '@/lib/compare';
-import { intlLocale, translator, type Locale } from '@/lib/i18n';
+import { formatDate, intlLocale, translator, type Locale } from '@/lib/i18n';
 import { clearRecent, recordView, useHydrated, useRecent, type RecentItem } from '@/lib/recent';
 import { imageUrl, type ProductCard, type ProductPage } from '@/lib/storefront';
 import { productCount } from '@/components/compare';
@@ -89,8 +89,8 @@ function groupOf(viewedAt: number, today: number, locale: Locale): string {
 function whenOf(viewedAt: number, now: number, today: number, locale: Locale): string {
   const t = translator(locale);
   const rtf = new Intl.RelativeTimeFormat(intlLocale(locale), { numeric: 'auto' });
-  const clock = new Intl.DateTimeFormat(intlLocale(locale), { hour: '2-digit', minute: '2-digit', hour12: false });
-  const date = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long' });
+  const clock = { format: (d: number) => formatDate(locale, d, 'time') };
+  const date = { format: (d: number) => formatDate(locale, d, 'dayMonth') };
   const mins = Math.round((now - viewedAt) / 60000);
   if (viewedAt >= today) {
     if (mins < 1) return t('الآن', 'Just now');

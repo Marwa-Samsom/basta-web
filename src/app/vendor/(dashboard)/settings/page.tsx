@@ -11,6 +11,7 @@ import { useReturnTick } from '@/lib/fresh';
 import { CURRENCIES, useOnboarding } from '@/lib/vendor';
 import { useLocale, useT } from '@/components/locale';
 import type { Locale } from '@/lib/i18n';
+import { toLatinDigits } from '@/lib/digits';
 
 type Tab = 'security' | 'banks' | 'notifs' | 'currency';
 const TABS: { id: Tab; label: string; en: string; icon: IconName }[] = [
@@ -277,7 +278,7 @@ function BanksTab() {
               spellCheck={false}
               placeholder="SA03 8000 0000 6080 1016 7519"
               value={form.iban}
-              onChange={set('iban')}
+              onChange={(e) => setForm({ ...form, iban: toLatinDigits(e.target.value) })}
             />
             <TextInput label={t('رمز السويفت', 'SWIFT code')} optional dir="ltr" className="field__control ac-mono" maxLength={11} value={form.swift} onChange={set('swift')} />
           </div>

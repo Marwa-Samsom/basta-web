@@ -72,7 +72,7 @@ export default function AdminCurrenciesPage() {
             {t('عملة المحاسبة:', 'Accounting currency:')} <span className="num ac2-code">{base}</span>
           </span>
         </header>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('العملات', 'Currencies')}>
           <table className="table">
             <thead>
               <tr>
@@ -135,7 +135,7 @@ export default function AdminCurrenciesPage() {
           ) : history.items.length === 0 ? (
             <p className="ac2-section-empty">{t('لم يُسجَّل أي سعر بعد.', 'No rate has been recorded yet.')}</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('أسعار الصرف', 'Exchange rates')}>
               <table className="table">
                 <thead>
                   <tr>

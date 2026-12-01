@@ -13,7 +13,7 @@ import { COUNTRIES } from '@/lib/vendor';
 import { regionName, samePlace } from '@/lib/places';
 import { RegionSelect } from '@/components/region-select';
 import { useLocale, useT } from '@/components/locale';
-import type { Locale, Translate } from '@/lib/i18n';
+import { nameIn, type Locale, type Translate } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
 
 type Method = 'flat' | 'by_weight' | 'free_over';
@@ -38,6 +38,8 @@ interface Rate {
 interface Zone {
   id: string;
   nameAr: string;
+  /** الاسم بالإنجليزية — اختياري، بلاه يُعرض العربي (27 نوفمبر 2026) */
+  nameEn?: string | null;
   isActive: boolean;
   regions: Region[];
   rates: Rate[];
@@ -452,6 +454,7 @@ function ZoneEditor({
   const t = useT();
   const ask = useConfirm();
   const [name, setName] = useState(zone?.nameAr ?? '');
+  const [nameEn, setNameEn] = useState(zone?.nameEn ?? '');
   const [regions, setRegions] = useState<Region[]>(zone?.regions.map((r) => ({ country: r.country, region: r.region, city: r.city })) ?? []);
   const [draft, setDraft] = useState<RateDraft>(emptyDraft);
   const [cover, setCover] = useState<CoverRow>({ country: zone?.regions[0]?.country ?? 'SA', region: '', city: '', touched: false });
@@ -488,7 +491,7 @@ function ZoneEditor({
     if (!zone) {
       const out = bodyOf(draft, currency, t);
       if ('error' in out) return onError(out.error);
-      const z = await run(() => api<Zone>('/vendor/shipping/zones', { method: 'POST', body: { nameAr: name, regions: all, rates: [out.body] } }));
+      const z = await run(() => api<Zone>('/vendor/shipping/zones', { method: 'POST', body: { nameAr: name, nameEn, regions: all, rates: [out.body] } }));
       if (z) {
         onSaved(
           z,
@@ -500,7 +503,7 @@ function ZoneEditor({
       }
       return;
     }
-    const z = await run(() => api<Zone>(`/vendor/shipping/zones/${zone.id}`, { method: 'PATCH', body: { nameAr: name, regions: all } }));
+    const z = await run(() => api<Zone>(`/vendor/shipping/zones/${zone.id}`, { method: 'PATCH', body: { nameAr: name, nameEn, regions: all } }));
     if (z) {
       onSaved(
         z,
@@ -561,6 +564,16 @@ function ZoneEditor({
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
           placeholder={t('الرياض الكبرى', 'Greater Riyadh')}
+        />
+        <TextInput
+          label={t('اسم المنطقة بالإنجليزية', 'Zone name in English')}
+          optional
+          dir="ltr"
+          lang="en"
+          value={nameEn}
+          maxLength={80}
+          onChange={(e) => setNameEn(e.target.value)}
+          placeholder="Greater Riyadh"
         />
         <CoverageEditor regions={regions} onChange={setRegions} row={cover} onRow={setCover} />
 
@@ -929,7 +942,7 @@ export default function ShippingZonesPage() {
                       }}
                     >
                       <span className="vx-zone__line">
-                        <span className="vx-zone__name">{z.nameAr}</span>
+                        <span className="vx-zone__name">{nameIn(locale, z)}</span>
                         <span className="vx-zone__rates">
                           <span className="num">{rates}</span> {t('تسعيرة', rates === 1 ? 'rate' : 'rates')}
                         </span>

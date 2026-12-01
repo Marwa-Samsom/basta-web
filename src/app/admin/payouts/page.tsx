@@ -120,7 +120,7 @@ export default function AdminPayoutsPage() {
           </Empty>
         )
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('طلبات التحويل', 'Payout requests')}>
           <table className="table ao-table">
             <thead>
               <tr>

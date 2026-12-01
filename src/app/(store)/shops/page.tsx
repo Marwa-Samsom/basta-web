@@ -4,7 +4,7 @@ import { Icon } from '@/components/icons';
 import { EmptyState } from '@/components/ui';
 import { nameIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale, serverT } from '@/lib/i18n-server';
-import { getShops, num, type ShopCard } from '@/lib/storefront';
+import { getShops, imageUrl, num, SHOP_NAME_MAX, type ShopCard } from '@/lib/storefront';
 
 /**
  * يُصيَّر عند الطلب لا وقت البناء: البناء لا يعتمد على خادم API حيّ (المرحلة 12).
@@ -29,7 +29,12 @@ export default async function ShopsPage({ searchParams }: Props) {
   // ?name= لا ?q=: صندوق البحث في الرأس يقرأ q فيملأ نفسه باسم المتجر
   const q = query['name']?.trim() ?? '';
   const page = Math.max(1, Number(query['page']) || 1);
-  const [result, locale] = await Promise.all([getShops({ q, page }), pageLocale()]);
+  // اسم أطول مما يقبله الخادم لا يطابق متجراً: «لا متجر باسم «…»» بلا طلب — كان 400 يُسقط الصفحة (DISC-040)
+  const tooLong = q.length > SHOP_NAME_MAX;
+  const [result, locale] = await Promise.all([
+    tooLong ? Promise.resolve({ items: [] as ShopCard[], page: 1, pageSize: 24, total: 0, suggestions: [] as ShopCard[] }) : getShops({ q, page }),
+    pageLocale(),
+  ]);
   const t = translator(locale);
   const pages = Math.ceil(result.total / result.pageSize);
   const pageHref = (n: number) => `/shops?${new URLSearchParams({ ...(q ? { name: q } : {}), ...(n > 1 ? { page: String(n) } : {}) })}`;
@@ -54,6 +59,7 @@ export default async function ShopsPage({ searchParams }: Props) {
           className="field__control"
           type="search"
           name="name"
+          maxLength={SHOP_NAME_MAX}
           defaultValue={q}
           placeholder={t('ابحث عن متجر بالاسم', 'Search for a shop by name')}
         />
@@ -132,8 +138,13 @@ function ShopCardLink({ shop: s, locale }: { shop: ShopCard; locale: Locale }) {
   const t = translator(locale);
   return (
     <Link href={`/s/${encodeURIComponent(s.slug)}`} className="sd-shopcard">
-      <span className="sd-shopcard__logo" aria-hidden>
-        <Icon name="store" size={22} />
+      <span className="sd-shopcard__logo" aria-hidden data-filled={s.logoUrl ? true : undefined}>
+        {s.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageUrl(s.logoUrl) ?? ''} alt="" width={48} height={48} loading="lazy" />
+        ) : (
+          <Icon name="store" size={22} />
+        )}
       </span>
       <span className="sd-shopcard__body">
         <span className="sd-shopcard__name">{nameIn(locale, s)}</span>
