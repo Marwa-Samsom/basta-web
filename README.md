@@ -1,3 +1,13 @@
+> [!IMPORTANT]
+> **نسخة عرض للواجهة ببيانات وهمية.** هذا المستودع واجهة بسطة وحدها تعمل كاملةً على بيانات وهمية داخل المتصفّح: لا خادم ولا قاعدة بيانات ولا حسابات حقيقية ولا دفع. الأزرار تعمل شكلياً (الإضافة إلى السلة، حفظ النماذج، تبديل الحالات) وتُحفظ التغييرات في متصفّحك وحده. الخادم ومنطق العمل في مستودع خاص. الشريط أعلى كل صفحة يبدّل بين **المتجر** و**لوحة التاجر** و**لوحة الإدارة**.
+>
+> **UI demo with mock data.** This repository is the Basta frontend only, running entirely on in-browser mock data — no API, no database, no real accounts, no payments. Buttons work visually (add to cart, saving forms, toggles) and changes are kept in your browser only. The backend and business logic live in a private repository. The bar at the top of every page switches between the **storefront**, the **vendor dashboard** and the **admin dashboard**.
+>
+> ```bash
+> npm install
+> npm run dev        # http://localhost:3000 — no environment variables needed
+> ```
+
 <p align="center">
   <img src="docs/screenshots/banner.png" alt="Basta — a multi-vendor marketplace, built from scratch" width="100%">
 </p>
@@ -68,12 +78,12 @@ Before writing any code, I planned the project as if it were a real client engag
 
 ## Running the frontend
 
-Requires Node.js 22+ and a running Basta API (private).
+Requires Node.js 22+. No API or environment variables — the demo runs on mock data (`src/mock`).
 
 ```bash
-cp .env.example .env.local   # set NEXT_PUBLIC_API_URL to the API address
 npm install
 npm run dev                  # http://localhost:3000
+npm run build && npm start   # production build
 ```
 
 ---
