@@ -10,6 +10,7 @@ import { CURRENCIES, useOnboarding, type Onboarding, type OnboardingDocument } f
 import { OnboardingError, OnboardingFrame, OnboardingHead, OnboardingLoading } from '../onboarding-chrome';
 import { useLocale, useT } from '@/components/locale';
 import type { Locale } from '@/lib/i18n';
+import { toLatinDigits } from '@/lib/digits';
 
 /** ما يُطلب في كل مستند — تحت عنوانه وداخل منطقة الإسقاط */
 const DOC_HINT: Record<string, string> = {
@@ -423,7 +424,7 @@ function BankCard({
             disabled={disabled}
             required
             value={form.iban}
-            onChange={(e) => setForm((f) => ({ ...f, iban: e.target.value.toUpperCase() }))}
+            onChange={(e) => setForm((f) => ({ ...f, iban: toLatinDigits(e.target.value).toUpperCase() }))}
           />
 
           <TextInput

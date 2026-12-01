@@ -6,7 +6,7 @@ import { AdminHeader, Empty, Loading, MoreButton, SearchBox, SortButton, Tabs } 
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { localized, type Locale } from '@/lib/i18n';
+import { localized, nameIn, type Locale } from '@/lib/i18n';
 import { TONE, useAdminList, VENDOR_STATUS, VENDOR_STATUS_EN } from '@/lib/admin';
 import { STORES, counted, type Counted } from '@/lib/arabic-count';
 import { when } from '@/lib/orders';
@@ -17,6 +17,7 @@ const QUEUE: Counted = { one: 'طلب واحد ينتظر', two: 'طلبان ي�
 interface Item {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   slug: string;
   country: string;
   status: string;
@@ -128,7 +129,7 @@ export default function AdminVendorsPage() {
           </Empty>
         )
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المتاجر', 'Shops')}>
           <table className="table ao-table">
             <thead>
               <tr>
@@ -154,7 +155,7 @@ export default function AdminVendorsPage() {
                           <Icon name="store" size={16} />
                         </span>
                         <span className="ao-shop__text">
-                          <span className="ao-shop__name">{v.nameAr}</span>
+                          <span className="ao-shop__name">{nameIn(locale, v)}</span>
                           <span className="ao-shop__sub num">{v.slug}</span>
                         </span>
                       </span>
@@ -190,7 +191,7 @@ export default function AdminVendorsPage() {
                       </td>
                     )}
                     <td data-label="" className="end">
-                      <Link href={`/admin/vendors/${v.id}`} className={`btn btn--sm ${queue ? 'btn--primary' : 'btn--secondary'}`} aria-label={`${queue ? t('راجع', 'Review') : t('افتح', 'Open')} ${v.nameAr}`}
+                      <Link href={`/admin/vendors/${v.id}`} className={`btn btn--sm ${queue ? 'btn--primary' : 'btn--secondary'}`} aria-label={`${queue ? t('راجع', 'Review') : t('افتح', 'Open')} ${nameIn(locale, v)}`}
                       >
                         {queue ? t('راجع', 'Review') : t('افتح', 'Open')}
                       </Link>

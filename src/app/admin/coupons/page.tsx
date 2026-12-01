@@ -1,15 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
+import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { ClearableInput, EmptyState } from '@/components/ui';
-import { DateField } from '@/components/date-field';
+import { EmptyState } from '@/components/ui';
 import { api } from '@/lib/api';
 import { pct, useAction, useAdminList } from '@/lib/admin';
-import { localized } from '@/lib/i18n';
-import { minorUnitDigits } from '@/lib/money';
+import { localized, nameIn } from '@/lib/i18n';
 import { money, when } from '@/lib/orders';
 
 interface Coupon {
@@ -30,36 +30,36 @@ interface Coupon {
   startsAt: string | null;
   endsAt: string | null;
   isActive: boolean;
-  vendor: { nameAr: string } | null;
+  vendor: { nameAr: string; nameEn?: string | null } | null;
   /** الحالة محسوبة في الخادم — بها يصفّي ويعدّ */
   state: State;
 }
 
 const TYPES = { percent: 'نسبة', fixed: 'مبلغ ثابت', free_shipping: 'شحن مجاني' };
 const TYPES_EN: typeof TYPES = { percent: 'Percentage', fixed: 'Fixed amount', free_shipping: 'Free shipping' };
-const toMinor = (v: string, c: string) => (v ? String(Math.round(Number(v) * 10 ** minorUnitDigits(c))) : null);
 
-const EMPTY = { code: '', type: 'percent' as Coupon['type'], percent: '10', amount: '', maxDiscount: '', minOrder: '', currency: 'SAR', limitTotal: '', limitPerUser: '1', startsAt: '', endsAt: '' };
-
-type State = 'active' | 'ending' | 'expired' | 'off';
+type State = 'active' | 'scheduled' | 'ending' | 'expired' | 'off';
 const STATE: Record<State, { label: string; en: string; tone: string }> = {
   active: { label: 'فعّال', en: 'Active', tone: 'badge--success' },
+  scheduled: { label: 'مجدول', en: 'Scheduled', tone: 'badge--info' },
   ending: { label: 'قارب النفاد', en: 'Running out', tone: 'badge--warning' },
   expired: { label: 'منتهٍ', en: 'Expired', tone: 'badge--pending' },
-  off: { label: 'موقوف', en: 'Paused', tone: 'badge--pending' },
+  off: { label: 'موقوف', en: 'Deactivated', tone: 'badge--pending' },
 };
 
 const FILTERS: { key: 'all' | State; label: string; en: string }[] = [
   { key: 'all', label: 'الكل', en: 'All' },
   { key: 'active', label: 'فعّال', en: 'Active' },
+  { key: 'scheduled', label: 'مجدول', en: 'Scheduled' },
   { key: 'ending', label: 'قارب النفاد', en: 'Running out' },
   { key: 'expired', label: 'منتهٍ', en: 'Expired' },
-  { key: 'off', label: 'موقوف', en: 'Paused' },
+  { key: 'off', label: 'موقوف', en: 'Deactivated' },
 ];
 
 /**
- * AD-16 — كوبونات المنصة. تموّلها المنصة دائماً (Q-06) — تحميل خصم على متجر
- * يحتاج موافقته فلا يُنشأ من هنا. المستعمل لا يُحذف: يُوقف.
+ * AD-16 — الكوبونات. منذ 19 نوفمبر 2026 (قرار صاحب المشروع) لا تُنشأ من هنا: كوبونات المنصة للمشترين
+ * أُلغيت وأُوقف القائم منها، والمتاجر تنشئ كوبوناتها من لوحتها وعلى حسابها. الإدارة ترى الكل باسم المتجر
+ * وتوقف أيّاً منها — الإيقاف نهائي. رموز خصم العمولة (بين المنصة والمتجر) في صفحة «العمولة».
  *
  * الحالة والبحث والصفحات من الخادم (3 نوفمبر 2026): كانت الكوبونات كلها — 1733 — تُجلب
  * وتُحسب حالتها وتُصفّى هنا، بلا «المزيد» ولا «السابق». الحالة نفسها تُحسب هناك الآن.
@@ -69,8 +69,7 @@ export default function AdminCouponsPage() {
   const locale = useLocale();
   const types = localized(locale, TYPES, TYPES_EN);
   const act = useAction();
-  const [f, setF] = useState(EMPTY);
-  const [showNew, setShowNew] = useState(false);
+  const ask = useConfirm();
   const [filter, setFilter] = useState<'all' | State>('all');
   const [q, setQ] = useState('');
   const query = new URLSearchParams({ ...(filter !== 'all' ? { state: filter } : {}), ...(q.trim() ? { search: q.trim() } : {}) });
@@ -78,53 +77,31 @@ export default function AdminCouponsPage() {
   const { data, error, forbidden, reload } = list;
   if (!data) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
-  const body = {
-    code: f.code.toUpperCase(),
-    scope: 'platform',
-    type: f.type,
-    fundedBy: 'platform',
-    ...(f.type === 'percent' ? { valueBps: Math.round(Number(f.percent) * 100) } : {}),
-    ...(f.type === 'fixed' ? { valueMinorUnits: toMinor(f.amount, f.currency), currency: f.currency } : {}),
-    ...(f.maxDiscount ? { maxDiscountMinorUnits: toMinor(f.maxDiscount, f.currency), currency: f.currency } : {}),
-    ...(f.minOrder ? { minOrderMinorUnits: toMinor(f.minOrder, f.currency), currency: f.currency } : {}),
-    ...(f.limitTotal ? { usageLimitTotal: Number(f.limitTotal) } : {}),
-    ...(f.limitPerUser ? { usageLimitPerUser: Number(f.limitPerUser) } : {}),
-    ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
-    ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
+  const deactivate = async (c: Coupon) => {
+    const sure = await ask({
+      title: t(`توقف الكوبون ${c.code}؟`, `Deactivate coupon ${c.code}?`),
+      body: t('لا يعود يعمل في أي سلة، ولا يُعاد تفعيله. الطلبات التي استعملته تبقى كما هي.', 'It stops working in every cart and cannot be reactivated. Orders that used it stay as they are.'),
+      confirmLabel: t('أوقف الكوبون', 'Deactivate coupon'),
+      danger: true,
+    });
+    if (!sure) return;
+    void act.run(async () => {
+      await api(`/admin/coupons/${c.id}/deactivate`, { method: 'POST' });
+      reload();
+    }, t(`أُوقف الكوبون ${c.code}.`, `Coupon ${c.code} deactivated.`));
   };
 
-  const example =
-    f.type === 'percent' && Number(f.percent) > 0
-      ? t(
-          `على طلب بـ 200.00 يوفّر المشتري ${(2 * Number(f.percent)).toFixed(2)}${f.maxDiscount ? ` (بحدّ أقصى ${f.maxDiscount})` : ''}.`,
-          `On a 200.00 order the buyer saves ${(2 * Number(f.percent)).toFixed(2)}${f.maxDiscount ? ` (up to ${f.maxDiscount})` : ''}.`,
-        )
-      : f.type === 'fixed' && f.amount
-        ? t(`يوفّر المشتري ${f.amount} ${f.currency} على كل طلب مؤهّل.`, `The buyer saves ${f.amount} ${f.currency} on every eligible order.`)
-        : f.type === 'free_shipping'
-          ? t('الشحن مجاني على الطلب المؤهّل.', 'Shipping is free on an eligible order.')
-          : '';
-
-  const toggle = (c: Coupon) =>
-    act.run(async () => {
-      await api(`/admin/coupons/${c.id}`, {
-        method: 'PUT',
-        body: {
-          code: c.code, scope: c.scope, vendorId: c.vendorId, type: c.type, valueBps: c.valueBps, valueMinorUnits: c.valueMinorUnits,
-          maxDiscountMinorUnits: c.maxDiscountMinorUnits, minOrderMinorUnits: c.minOrderMinorUnits, currency: c.currency,
-          usageLimitTotal: c.usageLimitTotal, usageLimitPerUser: c.usageLimitPerUser, fundedBy: c.fundedBy,
-          startsAt: c.startsAt, endsAt: c.endsAt, isActive: !c.isActive,
-        },
-      });
-      reload();
-    }, c.isActive ? t('أُوقف الكوبون.', 'Coupon paused.') : t('فُعِّل الكوبون.', 'Coupon activated.'));
-
-  const shown = list.items.map((c) => ({ c, state: c.state }));
   const none = data.counts.all === 0;
 
   return (
     <div className="ac2-page">
-      <AdminHeader title={t('الكوبونات', 'Coupons')} hint={t('كوبونات المنصة تموّلها المنصة — لا تُنقص صافي أي بائع.', 'Platform coupons are funded by the platform — they never reduce any seller’s net.')} />
+      <AdminHeader
+        title={t('الكوبونات', 'Coupons')}
+        hint={t(
+          'كوبونات المتاجر لمشتريها — ينشئها كل متجر من لوحته وعلى حسابه. من هنا تُرى وتُوقف.',
+          'Shops’ coupons for their buyers — each shop creates them from its dashboard at its own expense. Here you can view and deactivate them.',
+        )}
+      />
 
       <div className="toolbar">
         <div className="tabs" role="tablist" aria-label={t('تصفية الكوبونات', 'Filter coupons')}>
@@ -141,123 +118,37 @@ export default function AdminCouponsPage() {
             <input
               type="search"
               className="field__control"
-              placeholder={t('ابحث برمز الكوبون', 'Search by coupon code')}
-              aria-label={t('ابحث برمز الكوبون', 'Search by coupon code')}
+              placeholder={t('ابحث بالرمز أو اسم المتجر', 'Search by code or shop name')}
+              aria-label={t('ابحث بالرمز أو اسم المتجر', 'Search by code or shop name')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          <button type="button" className="btn btn--primary" aria-expanded={showNew} onClick={() => setShowNew((v) => !v)}>
-            <Icon name="plus" size={15} />
-            {t('كوبون جديد', 'New coupon')}
-          </button>
+          <Link href="/admin/commissions#commission-codes" className="btn btn--secondary">
+            <Icon name="scale" size={15} />
+            {t('رموز خصم العمولة', 'Commission discount codes')}
+          </Link>
         </div>
+      </div>
+
+      <div className="alert alert--info ac2-callout">
+        <Icon name="info" size={16} />
+        <span>
+          {t(
+            'كوبونات المنصة للمشترين أُلغيت وأُوقفت كلها، والسلة ترفضها. خصم كوبون المتجر كله من حصّته، وعمولة المنصة على السعر الأصلي قبل الخصم.',
+            'Platform coupons for buyers were discontinued and all deactivated, and the cart rejects them. A shop coupon’s discount comes entirely out of the shop’s share, and the platform’s commission is on the original price before the discount.',
+          )}
+        </span>
       </div>
 
       <Feedback error={act.error} notice={act.notice} />
 
-      {showNew ? (
-        <section className="card" aria-label={t('كوبون جديد', 'New coupon')}>
-          <h2 className="ac2-title">{t('كوبون جديد', 'New coupon')}</h2>
-          <p className="ac2-hint">{t('النوع والقيمة والحد الأقصى للخصم وشروط التطبيق. تموّله المنصة.', 'Type, value, maximum discount and conditions. Funded by the platform.')}</p>
-          <div className="ac2-form">
-            <label className="field">
-              <span className="field__label">{t('الرمز', 'Code')}</span>
-              <ClearableInput className="field__control num" dir="ltr" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
-            </label>
-            <label className="field">
-              <span className="field__label">{t('النوع', 'Type')}</span>
-              <select className="field__control" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as Coupon['type'] })}>
-                {Object.entries(types).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {f.type === 'percent' ? (
-              <label className="field">
-                <span className="field__label">{t('النسبة %', 'Percentage %')}</span>
-                <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.percent} onChange={(e) => setF({ ...f, percent: e.target.value })} />
-              </label>
-            ) : null}
-            {f.type === 'fixed' ? (
-              <label className="field">
-                <span className="field__label">{t('المبلغ', 'Amount')}</span>
-                <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
-              </label>
-            ) : null}
-            <label className="field">
-              <span className="field__label">{t('العملة (للمبالغ)', 'Currency (for amounts)')}</span>
-              <select className="field__control" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>
-                {['SAR', 'AED', 'JOD', 'KWD', 'EGP', 'USD', 'EUR'].map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span className="field__label">{t('أقصى خصم', 'Maximum discount')}</span>
-              <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.maxDiscount} onChange={(e) => setF({ ...f, maxDiscount: e.target.value })} />
-            </label>
-            <label className="field">
-              <span className="field__label">{t('حدّ أدنى للطلب', 'Minimum order')}</span>
-              <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.minOrder} onChange={(e) => setF({ ...f, minOrder: e.target.value })} />
-            </label>
-            <label className="field">
-              <span className="field__label">{t('استعمالات كلية', 'Total uses')}</span>
-              <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" value={f.limitTotal} onChange={(e) => setF({ ...f, limitTotal: e.target.value })} />
-            </label>
-            <label className="field">
-              <span className="field__label">{t('لكل مستخدم', 'Per user')}</span>
-              <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" value={f.limitPerUser} onChange={(e) => setF({ ...f, limitPerUser: e.target.value })} />
-            </label>
-            <div className="field">
-              <span className="field__label">{t('يبدأ', 'Starts')}</span>
-              <DateField withTime clearable label={t('يبدأ', 'Starts')} value={f.startsAt} onChange={(v) => setF({ ...f, startsAt: v })} />
-            </div>
-            <div className="field">
-              <span className="field__label">{t('ينتهي', 'Ends')}</span>
-              <DateField withTime clearable label={t('ينتهي', 'Ends')} value={f.endsAt} onChange={(v) => setF({ ...f, endsAt: v })} />
-            </div>
-          </div>
-          {example ? (
-            <div className="alert alert--info ac2-callout ac2-callout--sm">
-              <Icon name="info" size={14} />
-              <span>
-                {t('مثال:', 'Example:')} {example}
-              </span>
-            </div>
-          ) : null}
-          <div className="ac2-form__actions">
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={act.busy || f.code.length < 3}
-              onClick={() =>
-                void act.run(async () => {
-                  await api('/admin/coupons', { method: 'POST', body });
-                  setF(EMPTY);
-                  reload();
-                }, t('أُنشئ الكوبون.', 'Coupon created.'))
-              }
-            >
-              {t('أنشئ الكوبون', 'Create coupon')}
-            </button>
-          </div>
-        </section>
-      ) : null}
-
-      {shown.length === 0 ? (
+      {list.items.length === 0 ? (
         <EmptyState
           icon="star"
           title={none ? t('لا كوبونات بعد', 'No coupons yet') : t('لا كوبونات بهذه التصفية', 'No coupons match this filter')}
           actions={
-            none ? (
-              <button type="button" className="btn btn--primary btn--sm" onClick={() => setShowNew(true)}>
-                <Icon name="plus" size={14} />
-                {t('كوبون جديد', 'New coupon')}
-              </button>
-            ) : (
+            none ? null : (
               <button type="button" className="btn btn--secondary btn--sm" onClick={() => (setFilter('all'), setQ(''))}>
                 {t('أزل التصفية', 'Clear filter')}
               </button>
@@ -265,17 +156,17 @@ export default function AdminCouponsPage() {
           }
         >
           {none
-            ? t('أنشئ أول كوبون للمنصة — يظهر هنا باستعماله وصلاحيته.', 'Create the first platform coupon — it shows here with its usage and validity.')
-            : t('جرّب تصفية أخرى أو أنشئ كوبوناً.', 'Try another filter or create a coupon.')}
+            ? t('حين تنشئ المتاجر كوبوناتها تظهر هنا باستعمالها وصلاحيتها.', 'When shops create their coupons they show here with their usage and validity.')
+            : t('جرّب تصفية أخرى.', 'Try another filter.')}
         </EmptyState>
       ) : (
         <div className="ac2-col">
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الكوبونات', 'Coupons')}>
             <table className="table">
               <thead>
                 <tr>
                   <th scope="col">{t('الرمز', 'Code')}</th>
-                  <th scope="col">{t('النطاق', 'Scope')}</th>
+                  <th scope="col">{t('المتجر', 'Shop')}</th>
                   <th scope="col">{t('النوع', 'Type')}</th>
                   <th scope="col">{t('القيمة', 'Value')}</th>
                   <th scope="col">{t('الاستعمال', 'Usage')}</th>
@@ -288,15 +179,15 @@ export default function AdminCouponsPage() {
                 </tr>
               </thead>
               <tbody>
-                {shown.map(({ c, state }) => {
+                {list.items.map((c) => {
                   const ratio = c.usageLimitTotal ? Math.min(1, c.usedCount / c.usageLimitTotal) : null;
                   return (
                     <tr key={c.id}>
                       <td>
                         <span className="num ac2-code">{c.code}</span>
                       </td>
-                      <td className="ac2-muted-cell" data-label={t('النطاق', 'Scope')}>
-                        {c.scope === 'platform' ? t('المنصّة', 'Platform') : (c.vendor?.nameAr ?? t('متجر', 'Shop'))}
+                      <td className="ac2-muted-cell" data-label={t('المتجر', 'Shop')}>
+                        {c.scope === 'platform' ? t('المنصّة (ملغى)', 'Platform (discontinued)') : (c.vendor ? nameIn(locale, c.vendor) : t('متجر', 'Shop'))}
                       </td>
                       <td className="ac2-muted-cell" data-label={t('النوع', 'Type')}>
                         {types[c.type]}
@@ -329,12 +220,14 @@ export default function AdminCouponsPage() {
                         <span className={`badge ${c.fundedBy === 'platform' ? 'badge--info' : 'badge--pending'}`}>{c.fundedBy === 'platform' ? t('المنصّة', 'Platform') : t('المتجر', 'Shop')}</span>
                       </td>
                       <td data-label={t('الحالة', 'Status')}>
-                        <span className={`badge ${STATE[state].tone}`}>{t(STATE[state].label, STATE[state].en)}</span>
+                        <span className={`badge ${STATE[c.state].tone}`}>{t(STATE[c.state].label, STATE[c.state].en)}</span>
                       </td>
                       <td className="end" data-label="">
-                        <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => void toggle(c)}>
-                          {c.isActive ? t('إيقاف', 'Pause') : t('تفعيل', 'Activate')}
-                        </button>
+                        {c.isActive ? (
+                          <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => void deactivate(c)}>
+                            {t('إيقاف', 'Deactivate')}
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   );

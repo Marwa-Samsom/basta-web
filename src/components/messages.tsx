@@ -10,7 +10,7 @@ import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
 import { useAdminList } from '@/lib/admin';
-import { intlLocale, pick, type Bilingual, type Locale } from '@/lib/i18n';
+import { formatDate, nameIn, pick, type Bilingual, type Locale } from '@/lib/i18n';
 
 type Side = 'customer' | 'vendor';
 export type Audience = Side;
@@ -26,7 +26,7 @@ interface Context {
 
 interface Row {
   id: string;
-  shop: { nameAr: string; slug: string };
+  shop: { nameAr: string; nameEn?: string | null; slug: string };
   customer?: { fullName: string };
   context: Context;
   lastPreview: string;
@@ -45,7 +45,7 @@ interface Message {
 
 interface Thread {
   id: string;
-  shop: { nameAr: string; slug: string };
+  shop: { nameAr: string; nameEn?: string | null; slug: string };
   customer?: { fullName: string };
   context: Context;
   messages: Message[];
@@ -67,8 +67,8 @@ const QUICK_REPLIES: readonly Bilingual[] = [
 // ------------------------------------------------------------------ الوقت
 
 const DAY = 86_400_000;
-const clock = (locale: Locale) => new Intl.DateTimeFormat(intlLocale(locale), { timeStyle: 'short' });
-const dayMonth = (locale: Locale) => new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long' });
+const clock = (locale: Locale) => ({ format: (d: Date) => formatDate(locale, d, 'time') });
+const dayMonth = (locale: Locale) => ({ format: (d: Date) => formatDate(locale, d, 'dayMonth') });
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 const daysAgo = (iso: string) => Math.round((startOfDay(new Date()) - startOfDay(new Date(iso))) / DAY);
 
@@ -295,7 +295,7 @@ export function MessagesInbox({ audience }: { audience: Audience }) {
                         </span>
                         <span className="ms-row__text">
                           <span className="ms-row__top">
-                            <span className="ms-row__name">{r.shop.nameAr}</span>
+                            <span className="ms-row__name">{nameIn(locale, r.shop)}</span>
                             {isUnread ? (
                               <>
                                 <span className="ms-row__dot" aria-hidden />
@@ -480,7 +480,7 @@ function ThreadPane({
             </span>
             <span className="ms-thread__who">
               <h2 id={titleId} className="ms-thread__shop">
-                {thread.shop.nameAr}
+                {nameIn(locale, thread.shop)}
               </h2>
               <span className="ms-thread__ctx">{t(`بخصوص ${thread.context.label}`, `About ${thread.context.label}`)}</span>
             </span>

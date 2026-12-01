@@ -8,7 +8,7 @@ import { ClearableInput, EmptyState } from '@/components/ui';
 import { DateField } from '@/components/date-field';
 import { api } from '@/lib/api';
 import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
-import { intlLocale, localized, type Locale } from '@/lib/i18n';
+import { formatDate, localized, type Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 
 type Status = 'live' | 'scheduled' | 'ended' | 'paused';
@@ -16,6 +16,8 @@ type Status = 'live' | 'scheduled' | 'ended' | 'paused';
 interface Campaign {
   id: string;
   nameAr: string;
+  /** الاسم بالإنجليزية — اختياري (27 نوفمبر 2026) */
+  nameEn?: string | null;
   placement: 'home_top' | 'home_middle';
   startsAt: string;
   endsAt: string;
@@ -27,6 +29,18 @@ interface Campaign {
   /** المربوط مفعّل وغير منتهٍ — null بلا كوبون */
   couponUsable: boolean | null;
   scope: { shops: number };
+  /** «أعلن عنها بنافذة للزوّار» — null بلاها (21 نوفمبر 2026) */
+  visitorPopup: { placement: 'home' | 'storefront'; imageKey: string | null; imageUrl: string | null } | null;
+  /** «ادعُ المتاجر للمشاركة» */
+  inviteVendors: boolean;
+  /** متاجر شاركت بكوبون */
+  participants: number;
+}
+
+interface Participant {
+  joinedAt: string;
+  shop: { id: string; nameAr: string; slug: string; status: string };
+  coupon: { id: string; code: string; type: string; valueBps: number | null; valueMinorUnits: string | null; currency: string | null; usedCount: number; isActive: boolean; startsAt: string | null; endsAt: string | null };
 }
 
 interface CampaignProduct {
@@ -40,7 +54,7 @@ interface CampaignProduct {
   thumbnail: string | null;
 }
 
-interface Detail extends Omit<Campaign, 'productCount' | 'scope'> {
+interface Detail extends Omit<Campaign, 'productCount' | 'scope' | 'participants'> {
   products: CampaignProduct[];
 }
 
@@ -94,7 +108,7 @@ const scopeOf = (c: Campaign, locale: Locale = 'ar') => {
   return counted(c.scope.shops, 'متجر واحد', 'متجران', 'متاجر', 'متجراً');
 };
 
-const day = (iso: string, locale: Locale = 'ar') => new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long' }).format(new Date(iso));
+const day = (iso: string, locale: Locale = 'ar') => formatDate(locale, iso, 'dayMonth');
 
 /** قيمة حقل datetime-local بتوقيت المتصفّح من لحظة ISO */
 const toLocalInput = (iso: string) => {
@@ -103,7 +117,19 @@ const toLocalInput = (iso: string) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-const EMPTY = { nameAr: '', placement: 'home_top' as Campaign['placement'], startsAt: '', endsAt: '', couponId: '' };
+const EMPTY = {
+  nameAr: '',
+  nameEn: '',
+  placement: 'home_top' as Campaign['placement'],
+  startsAt: '',
+  endsAt: '',
+  couponId: '',
+  visitor: false,
+  visitorPlacement: 'home' as 'home' | 'storefront',
+  visitorImageKey: '',
+  visitorImageUrl: '',
+  invite: false,
+};
 
 /**
  * AD-17 — الحملات والمنتجات المميّزة. مدة وموضع في الرئيسية ومنتجات مرتّبة
@@ -129,6 +155,7 @@ export default function AdminCampaignsPage() {
   const cq = new URLSearchParams(couponSearch.trim() ? { q: couponSearch.trim() } : {});
   const coupons = useAdminData<{ items: CouponOption[]; total: number }>(form ? `/admin/campaigns/coupon-options?${cq}` : null);
   const [ordering, setOrdering] = useState<string | null>(null);
+  const [joined, setJoined] = useState<string | null>(null);
 
   if (!data) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
@@ -143,7 +170,19 @@ export default function AdminCampaignsPage() {
       id: c.id,
       couponId: c.couponId,
       picked: c.couponId && c.couponCode ? { code: c.couponCode, usable: c.couponUsable !== false } : null,
-      v: { nameAr: c.nameAr, placement: c.placement, startsAt: toLocalInput(c.startsAt), endsAt: toLocalInput(c.endsAt), couponId: c.couponId ?? '' },
+      v: {
+        nameAr: c.nameAr,
+        nameEn: c.nameEn ?? '',
+        placement: c.placement,
+        startsAt: toLocalInput(c.startsAt),
+        endsAt: toLocalInput(c.endsAt),
+        couponId: c.couponId ?? '',
+        visitor: !!c.visitorPopup,
+        visitorPlacement: c.visitorPopup?.placement ?? 'home',
+        visitorImageKey: c.visitorPopup?.imageKey ?? '',
+        visitorImageUrl: c.visitorPopup?.imageUrl ?? '',
+        invite: c.inviteVendors,
+      },
     })
   );
 
@@ -152,9 +191,14 @@ export default function AdminCampaignsPage() {
     const v = form.v;
     const body: Record<string, unknown> = {
       nameAr: v.nameAr.trim(),
+      // الفارغة تمحو: الزائر الإنجليزي يرى الاسم العربي
+      nameEn: v.nameEn.trim(),
       placement: v.placement,
       startsAt: new Date(v.startsAt).toISOString(),
       endsAt: new Date(v.endsAt).toISOString(),
+      // النافذتان بحالتهما في النموذج — الإزالة null والإيقاف false
+      visitorPopup: v.visitor ? { placement: v.visitorPlacement, imageKey: v.visitorImageKey || null } : null,
+      inviteVendors: v.invite,
     };
     // الكوبون يُرسل حين يتغيّر وحده — كوبون أُوقف بعد ربطه لا يمنع تعديل الاسم
     if (!form.id || (v.couponId || null) !== form.couponId) body['couponId'] = v.couponId || null;
@@ -176,6 +220,12 @@ export default function AdminCampaignsPage() {
         ? t(`أُوقفت «${c.nameAr}» واختفت من الرئيسية.`, `“${c.nameAr}” paused and removed from the home page.`)
         : t(`فُعِّلت «${c.nameAr}».`, `“${c.nameAr}” activated.`),
     );
+
+  const uploadPopupImage = (file: File) =>
+    void act.run(async () => {
+      const r = await api<{ imageKey: string; imageUrl: string }>('/admin/popups/image', { method: 'POST', file });
+      setForm((f) => (f ? { ...f, v: { ...f.v, visitorImageKey: r.imageKey, visitorImageUrl: r.imageUrl } } : f));
+    }, t('رُفعت صورة النافذة.', 'Popup image uploaded.'));
 
   const formValid = form && form.v.nameAr.trim().length >= 3 && form.v.startsAt && form.v.endsAt && new Date(form.v.endsAt) > new Date(form.v.startsAt);
   const current = ordering ? list.items.find((c) => c.id === ordering) : null;
@@ -240,6 +290,13 @@ export default function AdminCampaignsPage() {
             <label className="field ac2-form__wide">
               <span className="field__label">{t('اسم الحملة', 'Campaign name')}</span>
               <ClearableInput className="field__control" maxLength={80} value={form.v.nameAr} onChange={(e) => setForm({ ...form, v: { ...form.v, nameAr: e.target.value } })} />
+            </label>
+            <label className="field ac2-form__wide">
+              <span className="field__label">
+                {t('اسم الحملة بالإنجليزية', 'Campaign name in English')}
+                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+              </span>
+              <ClearableInput className="field__control" dir="ltr" lang="en" maxLength={80} value={form.v.nameEn} onChange={(e) => setForm({ ...form, v: { ...form.v, nameEn: e.target.value } })} />
             </label>
             <label className="field">
               <span className="field__label">{t('الموضع', 'Spot')}</span>
@@ -307,6 +364,55 @@ export default function AdminCampaignsPage() {
               </div>
             </div>
           </div>
+          <fieldset className="ac2-popups">
+            <legend className="field__label">{t('النوافذ الإعلانية', 'Promotional popups')}</legend>
+            <label className="ac2-check">
+              <input type="checkbox" checked={form.v.visitor} onChange={(e) => setForm({ ...form, v: { ...form.v, visitor: e.target.checked } })} />
+              <span>{t('أعلن عنها بنافذة للزوّار', 'Announce it with a popup for visitors')}</span>
+            </label>
+            {form.v.visitor ? (
+              <div className="ac2-form">
+                <label className="field">
+                  <span className="field__label">{t('أين تظهر', 'Where it shows')}</span>
+                  <select className="field__control" value={form.v.visitorPlacement} onChange={(e) => setForm({ ...form, v: { ...form.v, visitorPlacement: e.target.value as 'home' | 'storefront' } })}>
+                    <option value="home">{t('الرئيسية وحدها', 'Home page only')}</option>
+                    <option value="storefront">{t('كل صفحات المتجر العامة', 'Every public storefront page')}</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field__label">{t('صورة النافذة (اختيارية)', 'Popup image (optional)')}</span>
+                  <input type="file" accept="image/*" className="field__control" onChange={(e) => e.target.files?.[0] && uploadPopupImage(e.target.files[0])} />
+                </label>
+                {form.v.visitorImageUrl ? (
+                  <div className="field ac2-form__wide">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={media(form.v.visitorImageUrl) ?? ''} alt={t('معاينة صورة النافذة', 'Popup image preview')} className="ac2-preview-img" />
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setForm({ ...form, v: { ...form.v, visitorImageKey: '', visitorImageUrl: '' } })}>
+                      {t('أزل الصورة', 'Remove image')}
+                    </button>
+                  </div>
+                ) : null}
+                <p className="ac2-hint ac2-form__wide">
+                  {t(
+                    'باسم الحملة وزرّ «شوف العروض» إلى صفحتها، بموعد الحملة نفسه، ومرة واحدة لكل زائر.',
+                    'With the campaign name and a “See the offers” button to its page, on the campaign’s own dates, once per visitor.',
+                  )}
+                </p>
+              </div>
+            ) : null}
+            <label className="ac2-check">
+              <input type="checkbox" checked={form.v.invite} onChange={(e) => setForm({ ...form, v: { ...form.v, invite: e.target.checked } })} />
+              <span>{t('ادعُ المتاجر للمشاركة', 'Invite shops to take part')}</span>
+            </label>
+            {form.v.invite ? (
+              <p className="ac2-hint">
+                {t(
+                  'نافذة في لوحة كل متجر معتمد: «شارك بكوبون لمتجرك» — الكوبون على حساب المتجر، ويظهر في صفحة الحملة ما دامت جارية.',
+                  'A popup in every approved shop’s dashboard: “Take part with a coupon for your shop” — the coupon is at the shop’s expense and shows on the campaign page while it runs.',
+                )}
+              </p>
+            ) : null}
+          </fieldset>
           {form.v.startsAt && form.v.endsAt && new Date(form.v.endsAt) <= new Date(form.v.startsAt) ? (
             <p className="field__error" role="alert">
               {t('نهاية الحملة بعد بدايتها.', 'The campaign must end after it starts.')}
@@ -324,6 +430,7 @@ export default function AdminCampaignsPage() {
       ) : null}
 
       {current ? <OrderPanel key={current.id} campaign={current} onClose={() => setOrdering(null)} onSaved={reload} /> : null}
+      {joined ? <ParticipantsPanel key={joined} id={joined} campaign={list.items.find((c) => c.id === joined) ?? null} onClose={() => setJoined(null)} /> : null}
 
       {shown.length === 0 ? (
         <EmptyState
@@ -348,7 +455,7 @@ export default function AdminCampaignsPage() {
         </EmptyState>
       ) : (
         <div className="ac2-col">
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الحملات', 'Campaigns')}>
             <table className="table">
               <thead>
                 <tr>
@@ -370,6 +477,16 @@ export default function AdminCampaignsPage() {
                       <span className="ac2-cell">
                         <span className="ac2-cell__main">{c.nameAr}</span>
                         <span className="ac2-cell__sub">{productsLabel(c.productCount, locale)}</span>
+                        {c.visitorPopup || c.inviteVendors ? (
+                          <span className="ac2-cell__sub">
+                            {[
+                              c.visitorPopup ? (c.visitorPopup.placement === 'home' ? t('نافذة في الرئيسية', 'Home page popup') : t('نافذة في كل الصفحات', 'Popup on every page')) : null,
+                              c.inviteVendors ? t('دعوة المتاجر', 'Shops invited') : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        ) : null}
                       </span>
                     </td>
                     <td className="ac2-muted-cell" data-label={t('المدة', 'Period')}>
@@ -403,11 +520,22 @@ export default function AdminCampaignsPage() {
                             {c.isActive ? t('أوقف', 'Pause') : t('فعّل', 'Activate')}
                           </button>
                         ) : null}
+                        {c.inviteVendors || c.participants > 0 ? (
+                          <button
+                            type="button"
+                            className="btn btn--secondary btn--sm"
+                            aria-expanded={joined === c.id}
+                            onClick={() => (setForm(null), setOrdering(null), setJoined(joined === c.id ? null : c.id))}
+                            aria-label={t(`المتاجر المشاركة في ${c.nameAr}`, `Shops taking part in ${c.nameAr}`)}
+                          >
+                            {t(`المشاركون (${c.participants})`, `Participants (${c.participants})`)}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className="btn btn--primary btn--sm"
                           aria-expanded={ordering === c.id}
-                          onClick={() => (setForm(null), setOrdering(ordering === c.id ? null : c.id))}
+                          onClick={() => (setForm(null), setJoined(null), setOrdering(ordering === c.id ? null : c.id))}
                           aria-label={t(`رتّب منتجات ${c.nameAr}`, `Arrange products of ${c.nameAr}`)}
                         >
                           {t('رتّب المنتجات', 'Arrange products')}
@@ -612,6 +740,72 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
           {dirty ? <span className="ac2-hint">{t('تغييرات لم تُحفظ.', 'Unsaved changes.')}</span> : null}
         </div>
       </div>
+    </section>
+  );
+}
+
+/**
+ * «المتاجر المشاركة» — كوبون كل متجر شارك من دعوة الحملة، بالأحدث وعشرين عشرين من الخادم
+ * (21 نوفمبر 2026). خصم الكوبون على حساب متجره.
+ */
+function ParticipantsPanel({ id, campaign, onClose }: { id: string; campaign: Campaign | null; onClose: () => void }) {
+  const t = useT();
+  const locale = useLocale();
+  const list = useAdminList<Participant>(`/admin/campaigns/${id}/participants`, (p) => p.coupon.id);
+  const name = campaign?.nameAr ?? '';
+  return (
+    <section className="card card--flush" aria-labelledby="ac2-joined-title">
+      <header className="card__head ac2-order__head">
+        <h2 id="ac2-joined-title" className="ac2-title">
+          {t(`المتاجر المشاركة في «${name}»`, `Shops taking part in “${name}”`)}
+        </h2>
+        <span className="ac2-hint">{t('كوبونات المتاجر من دعوة الحملة — على حساب كل متجر.', 'Shop coupons from the campaign invitation — each at its shop’s expense.')}</span>
+        <span className="ac2-end">
+          <button type="button" className="icon-btn icon-btn--sm" onClick={onClose} aria-label={t('أغلق المشاركين', 'Close participants')}>
+            <Icon name="x" size={15} />
+          </button>
+        </span>
+      </header>
+      {!list.data ? (
+        <Loading error={list.error} forbidden={list.forbidden} inline />
+      ) : list.items.length === 0 ? (
+        <p className="ac2-section-empty">{t('لم يشارك متجر بعد.', 'No shop has taken part yet.')}</p>
+      ) : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المتاجر المشاركة', 'Participating shops')}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">{t('المتجر', 'Shop')}</th>
+                <th scope="col">{t('الكوبون', 'Coupon')}</th>
+                <th scope="col">{t('الاستعمال', 'Usage')}</th>
+                <th scope="col">{t('الصلاحية', 'Validity')}</th>
+                <th scope="col">{t('شارك في', 'Joined')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((p) => (
+                <tr key={p.coupon.id}>
+                  <td>{p.shop.nameAr}</td>
+                  <td data-label={t('الكوبون', 'Coupon')}>
+                    <span className="num ac2-campaign-code">{p.coupon.code}</span>{' '}
+                    {!p.coupon.isActive ? <span className="badge badge--pending">{t('موقوف', 'Deactivated')}</span> : null}
+                  </td>
+                  <td data-label={t('الاستعمال', 'Usage')}>
+                    <span className="num">{p.coupon.usedCount}</span>
+                  </td>
+                  <td className="ac2-muted-cell" data-label={t('الصلاحية', 'Validity')}>
+                    {p.coupon.startsAt ? when(p.coupon.startsAt, locale) : '—'} — {p.coupon.endsAt ? when(p.coupon.endsAt, locale) : '—'}
+                  </td>
+                  <td className="ac2-muted-cell" data-label={t('شارك في', 'Joined')}>
+                    {when(p.joinedAt, locale)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <MoreButton list={list} />
     </section>
   );
 }

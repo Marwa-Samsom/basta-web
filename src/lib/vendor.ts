@@ -42,6 +42,11 @@ export interface Onboarding {
   descriptionEn: string | null;
   shippingPolicyAr: string | null;
   returnPolicyAr: string | null;
+  shippingPolicyEn?: string | null;
+  returnPolicyEn?: string | null;
+  /** شعار المتجر وغلافه — مسار نسبي (/uploads/stores/…) أو null (VD-05) */
+  logoUrl: string | null;
+  coverUrl: string | null;
   documents: OnboardingDocument[];
   bank: { holderName: string; iban: string; bankName: string; swift: string | null } | null;
   blockers: Blocker[];

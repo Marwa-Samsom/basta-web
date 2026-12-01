@@ -10,7 +10,7 @@ import { PRODUCTS, VARIANTS, counted } from '@/lib/arabic-count';
 import { archiveBody, ProductThumb } from '@/components/product-editor';
 import { useConfirm } from '@/components/confirm';
 import { useLocale, useT } from '@/components/locale';
-import { intlLocale, localized, translator, type Locale } from '@/lib/i18n';
+import { formatDate, localized, nameIn, translator, type Locale } from '@/lib/i18n';
 import {
   num,
   PRODUCT_STATUS,
@@ -29,15 +29,6 @@ type TabKey = ProductStatus | 'all';
  * اتجاه خفية، فإن وُضع في خلية `num` اللاتينية انقلب إلى «262026/9/».
  */
 const DAY = 86_400_000;
-const formatsOf = (locale: Locale) => {
-  const loc = intlLocale(locale);
-  return {
-    clock: new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-    dayMonth: new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long' }),
-    dayMonthYear: new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric' }),
-  };
-};
-const FORMATS: Readonly<Record<Locale, ReturnType<typeof formatsOf>>> = { ar: formatsOf('ar'), en: formatsOf('en') };
 const startOfDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /**
@@ -46,12 +37,11 @@ const startOfDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), 
  */
 function edited(iso: string, locale: Locale, now = new Date()): string {
   const t = translator(locale);
-  const { clock, dayMonth, dayMonthYear } = FORMATS[locale];
   const at = new Date(iso);
   const days = Math.round((startOfDay(now) - startOfDay(at)) / DAY);
-  if (days <= 0) return `${t('اليوم', 'Today')} · ${clock.format(at)}`;
-  if (days === 1) return `${t('أمس', 'Yesterday')} · ${clock.format(at)}`;
-  return (at.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(at);
+  if (days <= 0) return `${t('اليوم', 'Today')} · ${formatDate(locale, at, 'time')}`;
+  if (days === 1) return `${t('أمس', 'Yesterday')} · ${formatDate(locale, at, 'time')}`;
+  return formatDate(locale, at, at.getFullYear() === now.getFullYear() ? 'dayMonth' : 'date');
 }
 
 const TABS: readonly { key: TabKey; label: string; en: string }[] = [
@@ -354,7 +344,7 @@ function ProductsList() {
                 <option value="none">{t('بلا فئة', 'No category')}</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.nameAr}
+                    {nameIn(locale, c)}
                   </option>
                 ))}
               </select>
@@ -412,7 +402,7 @@ function ProductsList() {
           ) : null}
 
           {page && page.items.length > 0 ? (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('المنتجات', 'Products')}>
               <table className="table vp-products">
                 <thead>
                   <tr>
@@ -436,7 +426,7 @@ function ProductsList() {
                         <span className="vp-prod__text">
                           <span className="vp-prod__name">{nameOf(p)}</span>
                           <span className="vp-prod__sub">
-                            {p.vendorCategory ? `${p.vendorCategory.nameAr} · ` : ''}
+                            {p.vendorCategory ? `${nameIn(locale, p.vendorCategory)} · ` : ''}
                             {archived
                               ? t('لا يُعدَّل ولا يُنشر', 'Read-only')
                               : p.variantCount > 1

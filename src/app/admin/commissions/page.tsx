@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { pct, useAction, useAdminData, useAdminList, VENDOR_STATUS, VENDOR_STATUS_EN } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
+import { CommissionCodes } from './commission-codes';
 
 interface Rule {
   id: string;
@@ -145,7 +146,7 @@ export default function AdminCommissionsPage() {
           </span>
         </header>
         {global ? (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('سجل النسبة العامة', 'General rate history')}>
             <table className="table">
               <thead>
                 <tr>
@@ -202,7 +203,7 @@ export default function AdminCommissionsPage() {
           </p>
         ) : (
           <>
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('نسب المتاجر', 'Shop rates')}>
               <table className="table">
                 <thead>
                   <tr>
@@ -324,6 +325,9 @@ export default function AdminCommissionsPage() {
           </div>
         </div>
       </section>
+
+      {/* رموز خصم العمولة — بين المنصة والمتاجر (19 نوفمبر 2026) */}
+      <CommissionCodes />
     </div>
   );
 }

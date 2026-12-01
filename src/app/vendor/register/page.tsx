@@ -160,8 +160,8 @@ export default function VendorRegisterPage() {
         setCheck(null);
         return;
       }
-      // رابط المتجر نفسه ليس محجوزاً لغيره
-      if (existingSlug && candidate.trim() === existingSlug) {
+      // رابط المتجر نفسه ليس محجوزاً لغيره — ولو كُتب بأحرف كبيرة: الخادم يوحّده صغيراً (VON-015)
+      if (existingSlug && candidate.trim().toLowerCase() === existingSlug) {
         setCheck({ slug: existingSlug, available: true, suggestion: existingSlug });
         return;
       }
@@ -457,12 +457,28 @@ export default function VendorRegisterPage() {
                   <Icon name="store" size={20} />
                 </span>
                 <span className="vo-shopline__text">
-                  <span className="vo-shopline__name">{form.nameAr || t('اسم متجرك', 'Your shop name')}</span>
-                  {form.nameEn ? (
-                    <span className="vo-shopline__en" dir="ltr">
-                      {form.nameEn}
-                    </span>
-                  ) : null}
+                  {/* الاسم الذي يراه زائر هذه اللغة أولاً، والآخر تحته — كما في صفحة المتجر (PARITY-V11) */}
+                  {locale === 'en' ? (
+                    <>
+                      <span className="vo-shopline__name" dir="ltr">
+                        {form.nameEn || form.nameAr || 'Your shop name'}
+                      </span>
+                      {form.nameEn && form.nameAr ? (
+                        <span className="vo-shopline__en" dir="rtl" lang="ar">
+                          {form.nameAr}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="vo-shopline__name">{form.nameAr || 'اسم متجرك'}</span>
+                      {form.nameEn ? (
+                        <span className="vo-shopline__en" dir="ltr">
+                          {form.nameEn}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
                 </span>
               </span>
             </div>

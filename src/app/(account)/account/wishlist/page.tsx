@@ -22,6 +22,6 @@ const SUGGESTED = 4;
  */
 export default async function WishlistPage() {
   const shops = await getShops().catch(() => ({ items: [] }));
-  const suggestions = shops.items.slice(0, SUGGESTED).map((s) => ({ slug: s.slug, nameAr: s.nameAr }));
+  const suggestions = shops.items.slice(0, SUGGESTED).map((s) => ({ slug: s.slug, nameAr: s.nameAr, nameEn: s.nameEn ?? null }));
   return <WishlistView suggestions={suggestions} />;
 }

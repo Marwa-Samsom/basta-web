@@ -7,7 +7,7 @@ import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { pct, useAction, useAdminData } from '@/lib/admin';
 import { toLatinDigits } from '@/lib/digits';
-import type { Locale } from '@/lib/i18n';
+import { formatDate, type Locale } from '@/lib/i18n';
 import { daysAr, when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
@@ -196,7 +196,11 @@ export default function AdminSettingsPage() {
             <bdi>«{stored}»</bdi>
           ) : (
             <>
-              <span className="num">{s.key.endsWith('_bps') ? pct(Number(s.value), locale) : String(s.value ?? '—')}</span> {s.unit ?? ''}
+              {/* خطّ الأرقام للرقم وحده: اسم المستفيد أو البنك بخطّه كان يتباعد «شركة  بسطة  للتجارة» (1 ديسمبر 2026) */}
+              <bdi className={typeof s.value === 'number' || s.key.endsWith('_bps') ? 'num' : undefined}>
+                {s.key.endsWith('_bps') ? pct(Number(s.value), locale) : String(s.value ?? '—')}
+              </bdi>{' '}
+              {s.unit ?? ''}
             </>
           )}
           {s.updatedAt ? t(` · عُدِّل ${when(s.updatedAt, locale)}`, ` · edited ${when(s.updatedAt, locale)}`) : ''}
@@ -270,7 +274,7 @@ export default function AdminSettingsPage() {
             )}
           </p>
           {data.taxes.length ? (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('الضرائب لكل بلد', 'Taxes by country')}>
               <table className="table">
                 <thead>
                   <tr>
@@ -293,8 +297,8 @@ export default function AdminSettingsPage() {
                       <td className="num ac2-rate" data-label={t('النسبة', 'Rate')}>
                         {pct(tx.rateBps, locale)}
                       </td>
-                      <td className="end ac2-muted-cell" data-label={t('منذ', 'Since')}>
-                        {when(tx.effectiveFrom, locale)}
+                      <td className="end ac2-muted-cell ac2-break-soft" data-label={t('منذ', 'Since')}>
+                        {formatDate(locale, tx.effectiveFrom, 'date')}
                       </td>
                     </tr>
                   ))}

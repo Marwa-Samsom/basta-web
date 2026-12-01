@@ -15,6 +15,7 @@ import {
   ROLE_LABEL_EN,
   carrierName,
   historyReason,
+  itemName,
   labelOf,
   money,
   toneOf,
@@ -271,7 +272,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                     return (
                       <li key={i.orderItemId}>
                         <span className="vm-line__main">
-                          <span className="vm-line__name">{item?.productNameSnapshotAr ?? '—'}</span>
+                          <span className="vm-line__name">{item ? itemName(locale, item) : '—'}</span>
                           {item ? <span className="num vm-line__sku">{item.skuSnapshot}</span> : null}
                         </span>
                         <span className="num vm-line__qty">× {i.qty}</span>
@@ -366,7 +367,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                 <li key={i.id}>
                   <span className="vm-line__main">
                     <span className="vm-line__name">
-                      {i.productNameSnapshotAr}
+                      {itemName(locale, i)}
                       {i.variantLabelSnapshot ? <span className="vm-line__variant"> · {i.variantLabelSnapshot}</span> : null}
                     </span>
                     <span className="num vm-line__sku">{i.skuSnapshot}</span>

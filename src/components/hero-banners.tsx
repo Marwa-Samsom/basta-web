@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 
@@ -19,7 +19,7 @@ export interface HeroSlide {
  * عليها، ولا يبدأ لمن طلب جهازه حركة أقلّ. بلا لافتات: اللوحة بنصّها وحدها كما كانت.
  */
 export function HeroBanners({
-  slides,
+  slides: allSlides,
   kicker,
   title,
   body,
@@ -31,6 +31,14 @@ export function HeroBanners({
   body: string;
 }) {
   const t = useT();
+  /**
+   * لافتة صورتها لا تُحمَّل (رابط مكسور أو ملف حُذف) تسقط من التدوير، وبلا لافتة سليمة تعود اللوحة بنصّها
+   * وحدها تملأ المكان — كانت تظهر أيقونة صورة مكسورة واسمها (30 نوفمبر 2026)
+   */
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const slides = allSlides.filter((s) => !broken.has(s.id));
+  const markBroken = (id: string) => setBroken((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const img = useRef<HTMLImageElement>(null);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -42,6 +50,11 @@ export function HeroBanners({
   }, [slides.length, paused]);
 
   const slide = slides[index % Math.max(slides.length, 1)];
+  // خطأ تحميل وقع قبل أن تعمل JavaScript لا يصل onError: يُفحص بعد الرسم
+  useEffect(() => {
+    const el = img.current;
+    if (slide && el && el.complete && el.naturalWidth === 0) markBroken(slide.id);
+  }, [slide]);
   return (
     <section
       className={slide ? 'sd-hero sd-hero--media' : 'sd-hero'}
@@ -83,7 +96,7 @@ export function HeroBanners({
       {slide ? (
         <div className="sd-hero__media">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img key={slide.id} src={slide.src} alt={slide.title ?? t('عرض', 'Offer')} />
+          <img ref={img} key={slide.id} src={slide.src} alt={slide.title ?? t('عرض', 'Offer')} onError={() => markBroken(slide.id)} />
         </div>
       ) : null}
     </section>

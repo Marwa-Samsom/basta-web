@@ -8,7 +8,7 @@ import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, PageHead } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { NOTIFICATIONS_CHANGED } from '@/lib/addresses';
-import { intlLocale, type Locale, type Translate } from '@/lib/i18n';
+import { formatDate, type Locale, type Translate } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
 import { when } from '@/lib/orders';
 
@@ -58,6 +58,7 @@ const KINDS: Record<string, { title: string; en: string; icon: IconName; tone: T
   return_requested: { title: 'طلب إرجاع جديد', en: 'New return request', icon: 'return', tone: 'warning' },
   payout_paid: { title: 'نُفّذ تحويل رصيدك', en: 'Your payout was paid', icon: 'wallet', tone: 'success' },
   payout_rejected: { title: 'رُفض طلب السحب', en: 'Payout request rejected', icon: 'alert', tone: 'danger' },
+  commission_code_offer: { title: 'رمز خصم على العمولة', en: 'Commission discount code', icon: 'wallet', tone: 'success' },
   vendor_approved: { title: 'قُبل متجرك', en: 'Your shop was approved', icon: 'store', tone: 'success' },
   vendor_rejected: { title: 'لم يُقبل متجرك', en: "Your shop wasn't approved", icon: 'store', tone: 'danger' },
   vendor_document_rejected: { title: 'رُفضت وثيقة من طلب متجرك', en: 'A document in your shop application was rejected', icon: 'file', tone: 'warning' },
@@ -87,10 +88,6 @@ function groupOf(iso: string, now: Date, t: Translate): string {
   return t('أقدم', 'Older');
 }
 
-const clock: Record<Locale, Intl.DateTimeFormat> = {
-  ar: new Intl.DateTimeFormat(intlLocale('ar'), { timeStyle: 'short' }),
-  en: new Intl.DateTimeFormat(intlLocale('en'), { timeStyle: 'short' }),
-};
 
 function unreadText(n: number, locale: Locale): string {
   if (locale === 'en') {
@@ -330,7 +327,7 @@ export default function NotificationsPage() {
                   const isUnread = !n.readAt;
                   const time =
                     groupOf(n.createdAt, now, t) === t('اليوم', 'Today')
-                      ? clock[locale].format(new Date(n.createdAt))
+                      ? formatDate(locale, n.createdAt, 'time')
                       : when(n.createdAt, locale);
                   const content = (
                     <>

@@ -420,6 +420,8 @@ a.vp-prod__name:hover { color: var(--brand-text); }
 
 .vp-attr { gap: 6px; }
 .vp-attr__head { display: flex; align-items: center; gap: 7px; }
+/* نصّ المواصفة بالإنجليزية تحت العربي — PARITY-V2 */
+.vp-attr__en { margin-top: 2px; }
 /* عربي: لا خط ثابت العرض ولا تباعد أحرف — يفصلان الحروف المتصلة */
 .vp-attr__kind {
   margin-inline-start: auto;
@@ -463,6 +465,9 @@ button.vp-axis { cursor: pointer; font-family: inherit; }
 .vp-newcat { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .vp-newcat .field__control { flex: 1 1 12rem; min-width: 0; }
 .vp-newcat .field__clearable { flex: 1 1 12rem; min-width: 0; }
+/* اللوحة الإنجليزية: حقل الاسم الإنجليزي أولاً — PARITY-V9 */
+.vp-newcat[data-order='en-first'] > .vc-add__en,
+.vp-newcat[data-order='en-first'] > :has(.vc-add__en) { order: -1; }
 
 /* مصفوفة المتغيّرات — جدول بحقول مضغوطة */
 .vp-matrix-wrap { box-shadow: none; }
@@ -636,6 +641,16 @@ button.vp-axis { cursor: pointer; font-family: inherit; }
   color: var(--text-strong);
 }
 .vp-guide dd { margin: 0; font-size: var(--text-sm); color: var(--text-body); line-height: 1.7; }
+/* الرؤوس الإنجليزية المقبولة — تحت الدليل الإنجليزي (PARITY-V8) */
+.vp-guide__note {
+  margin: 0;
+  padding: 11px var(--space-4);
+  border-block-start: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-body);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
 
 /* ------------------------------------------------------------- VD-11 المخزون */
 
@@ -822,10 +837,16 @@ button.vp-axis { cursor: pointer; font-family: inherit; }
 .vc-count { font-size: var(--text-xs); color: var(--text-muted); }
 .vc-rename { flex: 1; min-width: 0; }
 .vc-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
+/* أيقونة الحذف مربّعة بارتفاع «أعد التسمية» جارها (30 نوفمبر 2026): كانت 28 جنب 32، و28 جنب 44 على الجوال */
+.vc-actions .icon-btn--sm { inline-size: var(--control-sm); block-size: var(--control-sm); }
+@media (pointer: coarse), (max-width: 640px) {
+  .vc-actions .icon-btn--sm { inline-size: var(--control-lg); block-size: var(--control-lg); }
+}
 @media (max-width: 480px) {
   .vc-row { flex-wrap: wrap; padding-inline: var(--space-3); }
   .vc-actions { margin-inline-start: auto; }
 }
 
 /* تصفية المنتجات بالفئة — بجانب البحث */
-.vp-catfilter { inline-size: auto; max-inline-size: 14rem; min-height: var(--control-sm); }
+/* بارتفاع التبويبات والبحث والترتيب تماماً (30 نوفمبر 2026): min-height وحده تركه 35 بحشوة القائمة فعلا عن جاراته */
+.vp-catfilter { inline-size: auto; max-inline-size: 14rem; block-size: var(--control-sm); min-height: 0; padding-block: 0; }

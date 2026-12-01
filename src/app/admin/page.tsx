@@ -50,29 +50,29 @@ const VIEW_LABELS_EN: Record<string, string> = {
   audit_paid_without_split: 'Paid without shop orders',
 };
 
-/** اسم العملة بجانب رمزها في مبدّل العملة — الرمز وحده إن لم نعرف الاسم */
+/** اسم العملة كاملاً بجانب رمزها في مبدّل العملة باللغتين (PARITY-A6) — الرمز وحده إن لم نعرف الاسم */
 const CURRENCY_NAME: Record<string, string> = {
-  SAR: 'الريال',
-  AED: 'الدرهم',
+  SAR: 'الريال السعودي',
+  AED: 'الدرهم الإماراتي',
   JOD: 'الدينار الأردني',
   KWD: 'الدينار الكويتي',
   BHD: 'الدينار البحريني',
   OMR: 'الريال العُماني',
   QAR: 'الريال القطري',
-  EGP: 'الجنيه',
-  USD: 'الدولار',
+  EGP: 'الجنيه المصري',
+  USD: 'الدولار الأمريكي',
 };
 
 const CURRENCY_NAME_EN: Record<string, string> = {
-  SAR: 'Riyal',
-  AED: 'Dirham',
+  SAR: 'Saudi Riyal',
+  AED: 'UAE Dirham',
   JOD: 'Jordanian Dinar',
   KWD: 'Kuwaiti Dinar',
   BHD: 'Bahraini Dinar',
   OMR: 'Omani Rial',
   QAR: 'Qatari Riyal',
-  EGP: 'Pound',
-  USD: 'Dollar',
+  EGP: 'Egyptian Pound',
+  USD: 'US Dollar',
 };
 
 /**

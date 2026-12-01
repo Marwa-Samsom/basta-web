@@ -8,6 +8,7 @@ import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, PageHead } from '@/components/ui';
 import { ApiError, session } from '@/lib/api';
 import { cartApi } from '@/lib/cart';
+import { nameIn } from '@/lib/i18n';
 import { imageUrl } from '@/lib/storefront';
 import { getWishlist, savedCount, setSaved, type WishlistItem } from '@/lib/wishlist';
 
@@ -29,7 +30,7 @@ const FLAG: Partial<Record<WishlistItem['state'], { label: string; en: string; t
  * «انقله إلى السلة» يضيف مباشرةً حين للمنتج متغيّر واحد، وإلا يفتح صفحة
  * المنتج لاختيار المقاس أو اللون — لا نخمّن خياراً عن المشتري.
  */
-export function WishlistView({ suggestions }: { suggestions: { slug: string; nameAr: string }[] }) {
+export function WishlistView({ suggestions }: { suggestions: { slug: string; nameAr: string; nameEn?: string | null }[] }) {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
@@ -84,7 +85,7 @@ export function WishlistView({ suggestions }: { suggestions: { slug: string; nam
     try {
       await setSaved(item.productId, false);
       setMoved(null);
-      setStatus(t(`أُزيل «${item.nameAr}» من المفضّلة.`, `“${item.nameAr}” was removed from your wishlist.`));
+      setStatus(t(`أُزيل «${item.nameAr}» من المفضّلة.`, `“${nameIn(locale, item)}” was removed from your wishlist.`));
       dropItem(item.productId);
     } catch (e) {
       setError(e instanceof Error ? e.message : t('تعذّرت الإزالة من المفضّلة.', "Couldn't remove it from your wishlist."));
@@ -107,14 +108,14 @@ export function WishlistView({ suggestions }: { suggestions: { slug: string; nam
     try {
       await setSaved(item.productId, false);
       dropItem(item.productId);
-      setMoved(item.nameAr);
+      setMoved(nameIn(locale, item));
       setStatus('');
     } catch {
       // في السلة فعلاً؛ بقاؤه في المفضّلة لا يضرّ — يُقال ولا يُعاد
       setError(
         t(
           `أُضيف «${item.nameAr}» إلى سلّتك، لكن تعذّرت إزالته من المفضّلة. أزله يدوياً إن شئت.`,
-          `“${item.nameAr}” was added to your cart, but we couldn't remove it from your wishlist. Remove it yourself if you like.`,
+          `“${nameIn(locale, item)}” was added to your cart, but we couldn't remove it from your wishlist. Remove it yourself if you like.`,
         ),
       );
     } finally {
@@ -171,7 +172,7 @@ export function WishlistView({ suggestions }: { suggestions: { slug: string; nam
             suggestions.length > 0 ? (
               suggestions.map((c) => (
                 <Link key={c.slug} href={`/s/${encodeURIComponent(c.slug)}`} className="btn btn--secondary">
-                  {c.nameAr}
+                  {nameIn(locale, c)}
                 </Link>
               ))
             ) : (
@@ -218,6 +219,7 @@ function WishCard({
   onMove: () => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const gone = item.state === 'unavailable';
   const soldOut = item.state === 'sold_out';
   const src = imageUrl(item.image);
@@ -252,7 +254,7 @@ function WishCard({
           type="button"
           className="wl-card__remove"
           data-wl-remove={item.productId}
-          aria-label={t(`أزل «${item.nameAr}» من المفضّلة`, `Remove “${item.nameAr}” from wishlist`)}
+          aria-label={t(`أزل «${item.nameAr}» من المفضّلة`, `Remove “${nameIn(locale, item)}” from wishlist`)}
           title={t('أزل من المفضّلة', 'Remove from wishlist')}
           onClick={() => {
             if (!busy) onRemove();
@@ -263,10 +265,10 @@ function WishCard({
       </div>
 
       <div className="wl-card__body">
-        <h2 className="wl-card__name">{gone ? item.nameAr : <Link href={href}>{item.nameAr}</Link>}</h2>
+        <h2 className="wl-card__name">{gone ? nameIn(locale, item) : <Link href={href}>{nameIn(locale, item)}</Link>}</h2>
         <Link href={`/s/${item.shop.slug}`} className="wl-card__shop">
           <Icon name="store" size={12} />
-          {item.shop.nameAr}
+          {nameIn(locale, item.shop)}
         </Link>
 
         {item.currentPrice ? (

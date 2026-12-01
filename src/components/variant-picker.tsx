@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { Fragment, createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
-import { useT } from '@/components/locale';
+import { useLocale, useT } from '@/components/locale';
+import { nameIn, valueIn } from '@/lib/i18n';
 import { cartApi } from '@/lib/cart';
 import type { ProductPage } from '@/lib/storefront';
 
@@ -11,6 +12,9 @@ type Variant = ProductPage['variants'][number];
 
 /** «بقي N فقط» تحت هذا العدد — ما فوقه «متوفّر» */
 const LOW_STOCK = 3;
+
+/** سقف السطر الواحد في السلة (MAX_QTY_PER_LINE في الخادم) — العدّاد لا يتجاوزه ولو كان المتاح أكثر (DISC-057) */
+const LINE_MAX = 50;
 
 /**
  * المتغيّر المختار مشتركاً بين الاختيار والمعرض — يفصل بينهما في الصفحة محتوى خادم
@@ -36,6 +40,7 @@ export function ProductSelection({ initial, children }: { initial: string; child
  */
 export function VariantPicker({ variants, actions }: { variants: Variant[]; actions?: ReactNode }) {
   const t = useT();
+  const locale = useLocale();
   // داخل ProductSelection يشارك المعرضَ اختيارَه (فيقفز إلى صورة اللون)، وخارجه حالة محلية
   const shared = useContext(SelectionContext);
   const [own, setOwn] = useState<string>(variants[0]?.id ?? '');
@@ -43,16 +48,17 @@ export function VariantPicker({ variants, actions }: { variants: Variant[]; acti
   const setSelected = shared?.setSelected ?? setOwn;
 
   const axes = useMemo(() => {
-    const map = new Map<string, { nameAr: string; values: Map<string, { valueAr: string; hexColor: string | null }> }>();
+    // الاسم والقيمة بلغة الصفحة: الإنجليزي حيث كُتب، وإلا العربي (27 نوفمبر 2026)
+    const map = new Map<string, { name: string; values: Map<string, { label: string; hexColor: string | null }> }>();
     for (const v of variants) {
       for (const o of v.options) {
-        const axis = map.get(o.attributeId) ?? { nameAr: o.nameAr, values: new Map() };
-        axis.values.set(o.valueId, { valueAr: o.valueAr, hexColor: o.hexColor });
+        const axis = map.get(o.attributeId) ?? { name: nameIn(locale, o), values: new Map() };
+        axis.values.set(o.valueId, { label: valueIn(locale, o), hexColor: o.hexColor });
         map.set(o.attributeId, axis);
       }
     }
     return [...map.entries()];
-  }, [variants]);
+  }, [variants, locale]);
 
   const current = variants.find((v) => v.id === selected) ?? variants[0];
   if (!current) return null;
@@ -111,8 +117,8 @@ export function VariantPicker({ variants, actions }: { variants: Variant[]; acti
         return (
           <fieldset key={attributeId} className="sd-axis">
             <legend className="sd-axis__label">
-              <span className="sd-axis__name">{axis.nameAr}</span>
-              <span className="sd-axis__value">{axis.values.get(chosen.get(attributeId) ?? '')?.valueAr}</span>
+              <span className="sd-axis__name">{axis.name}</span>
+              <span className="sd-axis__value">{axis.values.get(chosen.get(attributeId) ?? '')?.label}</span>
             </legend>
             <div className="sd-axis__opts">
               {[...axis.values.entries()].map(([valueId, value]) => {
@@ -128,10 +134,10 @@ export function VariantPicker({ variants, actions }: { variants: Variant[]; acti
                     type="button"
                     className="sd-swatch"
                     aria-pressed={on}
-                    aria-label={reachable ? value.valueAr : t(`${value.valueAr} — نفد`, `${value.valueAr} — sold out`)}
+                    aria-label={reachable ? value.label : t(`${value.label} — نفد`, `${value.label} — sold out`)}
                     data-unavailable={!reachable}
                     onClick={() => pick(attributeId, valueId)}
-                    title={reachable ? value.valueAr : t(`${value.valueAr} — نفد`, `${value.valueAr} — sold out`)}
+                    title={reachable ? value.label : t(`${value.label} — نفد`, `${value.label} — sold out`)}
                     style={{ background: value.hexColor }}
                   >
                     {on ? (
@@ -148,12 +154,12 @@ export function VariantPicker({ variants, actions }: { variants: Variant[]; acti
                     aria-pressed={on}
                     data-unavailable={!reachable}
                     onClick={() => pick(attributeId, valueId)}
-                    title={reachable ? value.valueAr : t(`${value.valueAr} — نفد`, `${value.valueAr} — sold out`)}
+                    title={reachable ? value.label : t(`${value.label} — نفد`, `${value.label} — sold out`)}
                   >
                     {value.hexColor ? (
                       <span className="sd-size__dot" style={{ background: value.hexColor }} aria-hidden />
                     ) : null}
-                    {value.valueAr}
+                    {value.label}
                   </button>
                 );
               })}
@@ -180,7 +186,7 @@ export function VariantPicker({ variants, actions }: { variants: Variant[]; acti
             <Fragment key={v.id}>
               {i > 0 ? t('، ', ', ') : null}
               {/* الخيار معزول: «S» اللاتينية كانت تسحب «(5)» إلى مقطعها فيُقرأ العدد قبل المقاس (DISC-053) */}
-              <bdi>{v.options.map((o) => o.valueAr).join(' · ')}</bdi> ({v.available})
+              <bdi>{v.options.map((o) => valueIn(locale, o)).join(' · ')}</bdi> ({v.available})
             </Fragment>
           ))}
         </p>
@@ -203,6 +209,7 @@ function AddToCart({
   const [message, setMessage] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
   const disabled = available <= 0;
+  const cap = Math.min(available, LINE_MAX);
 
   async function add(): Promise<void> {
     setState('busy');
@@ -237,8 +244,8 @@ function AddToCart({
               type="button"
               className="sd-qty__btn"
               aria-label={t('زد', 'Increase')}
-              disabled={qty >= available}
-              onClick={() => setQty((n) => Math.min(available, n + 1))}
+              disabled={qty >= cap}
+              onClick={() => setQty((n) => Math.min(cap, n + 1))}
             >
               <Icon name="plus" size={17} />
             </button>
@@ -255,10 +262,12 @@ function AddToCart({
         </button>
         {actions}
       </div>
-      {!disabled && qty >= available && available > 1 ? (
+      {!disabled && qty >= cap && cap > 1 ? (
         <p className="sd-buy__hint">
           <Icon name="info" size={14} />
-          {t('بلغت الحد المتاح', "You've reached the available limit")}
+          {cap < available
+            ? t(`الحدّ ${LINE_MAX} قطعة للسطر الواحد`, `The limit is ${LINE_MAX} items per line`)
+            : t('بلغت الحد المتاح', "You've reached the available limit")}
         </p>
       ) : null}
       {state === 'added' ? (

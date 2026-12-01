@@ -113,6 +113,13 @@ function claims(): Record<string, unknown> | null {
 }
 
 /** خطأ يحمل ما قاله الخادم: الرسالة والرمز والتفاصيل (ومنها قائمة الموانع). */
+/**
+ * رأس لغة الصفحة لطلب يمرّ خارج api() (اقتراحات البحث، «المزيد» في التقييمات) — بدونه يقرأ الخادم
+ * لغة المتصفّح، فمتصفّح عربي يرى اقتراحات عربية في الموقع الإنجليزي (29 نوفمبر 2026)
+ */
+export const pageLanguageHeaders = (): Record<string, string> =>
+  typeof document === 'undefined' ? {} : { 'accept-language': document.documentElement.lang || 'ar' };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { DismissableDetails } from '@/components/dismissable-details';
 import { Icon } from '@/components/icons';
 import { ProductGrid } from '@/components/product-card';
-import { translator, type Locale, type Translate } from '@/lib/i18n';
+import { EmptyState } from '@/components/ui';
+import { labelIn, nameIn, translator, type Locale, type Translate } from '@/lib/i18n';
 import { num, type ListResult } from '@/lib/storefront';
 
 type Search = Record<string, string | undefined>;
@@ -115,7 +116,7 @@ function FacetGroups({
 
       {result.facets.attributes.map((attr) => (
         <section key={attr.attributeId} className="sd-facet">
-          <h3 className="sd-facet__title">{attr.nameAr}</h3>
+          <h3 className="sd-facet__title">{nameIn(locale, attr)}</h3>
           <div className="sd-facet__chips">
             {attr.values.map((v) => (
               <Link
@@ -124,7 +125,7 @@ function FacetGroups({
                 href={withParam(base, params, 'attrs', toggleAttr(params, v.id))}
                 {...(selectedAttrs.has(v.id) ? { 'aria-current': 'true' as const } : {})}
               >
-                {v.label} <span className="num sd-fchip__count">{num(v.count, locale)}</span>
+                {labelIn(locale, v)} <span className="num sd-fchip__count">{num(v.count, locale)}</span>
               </Link>
             ))}
           </div>
@@ -144,7 +145,7 @@ function FacetGroups({
                 {...(on ? { 'aria-current': 'true' as const } : {})}
               >
                 <Check on={on} />
-                <span className="sd-facet__label">{v.label}</span>
+                <span className="sd-facet__label">{labelIn(locale, v)}</span>
                 <span className="num sd-facet__count">{num(v.count, locale)}</span>
               </Link>
             );
@@ -190,10 +191,11 @@ export function Listing({
   const sortShown = SORTS.find((s) => s.key === activeSort) ?? SORTS[0];
   const activeSortLabel = t(sortShown.label, sortShown.en);
   const pages = Math.ceil(result.total / result.pageSize);
+  const pageLinks = pageWindow(result.page, pages);
 
   // التصفية المطبّقة — بتسمياتها من الأوجه نفسها لا من المعرّفات
   const attrLabel = new Map<string, string>();
-  for (const a of result.facets.attributes) for (const v of a.values) attrLabel.set(v.id, `${a.nameAr}: ${v.label}`);
+  for (const a of result.facets.attributes) for (const v of a.values) attrLabel.set(v.id, `${nameIn(locale, a)}: ${labelIn(locale, v)}`);
   const applied: { key: string; label: string; href: string }[] = [];
   if (params['inStock'] === 'true') {
     applied.push({ key: 'inStock', label: t('المتوفّر فقط', 'In stock only'), href: withParam(base, params, 'inStock', undefined) });
@@ -206,9 +208,10 @@ export function Listing({
     });
   }
   if (params['vendorId']) {
+    const shop = result.facets.vendors.find((v) => v.id === params['vendorId']);
     applied.push({
       key: 'vendor',
-      label: result.facets.vendors.find((v) => v.id === params['vendorId'])?.label ?? t('المتجر', 'Shop'),
+      label: shop ? labelIn(locale, shop) : t('المتجر', 'Shop'),
       href: withParam(base, params, 'vendorId', undefined),
     });
   }
@@ -285,22 +288,48 @@ export function Listing({
         </aside>
 
         <div className="sd-list__results">
-          {result.items.length > 0 ? <ProductGrid products={result.items} locale={locale} /> : empty}
+          {result.items.length > 0 ? (
+            <ProductGrid products={result.items} locale={locale} />
+          ) : result.total > 0 ? (
+            // صفحة بعد آخر النتائج (page=99): النتائج موجودة لكن لا في هذه الصفحة — لا «لا نتائج مع هذه التصفية» (DISC-031)
+            <EmptyState
+              icon="search"
+              title={t('لا نتائج في هذه الصفحة', 'No results on this page')}
+              actions={
+                <Link className="btn btn--primary" href={withParam(base, params, 'page', undefined)}>
+                  {t('إلى الصفحة الأولى', 'Go to the first page')}
+                </Link>
+              }
+            >
+              {t(
+                `الصفحة ${num(result.page, locale)} بعد آخر النتائج — النتائج ${num(result.total, locale)} في ${num(pages, locale)} صفحة.`,
+                `Page ${num(result.page, locale)} is past the last result — ${num(result.total, locale)} results on ${num(pages, locale)} pages.`,
+              )}
+            </EmptyState>
+          ) : (
+            empty
+          )}
 
           {result.items.length > 0 ? (
             <div className="sd-pager">
               {pages > 1 ? (
                 <nav className="sd-pager__pages" aria-label={t('الصفحات', 'Pages')}>
-                  {Array.from({ length: Math.min(pages, 10) }, (_, i) => i + 1).map((p) => (
-                    <Link
-                      key={p}
-                      className="sd-pager__page"
-                      href={withParam(base, params, 'page', p === 1 ? undefined : String(p))}
-                      aria-current={result.page === p ? 'page' : undefined}
-                    >
-                      <span className="num">{num(p, locale)}</span>
-                    </Link>
-                  ))}
+                  {pageLinks.map((p, i) =>
+                    p === null ? (
+                      <span key={`gap-${i}`} className="sd-pager__gap" aria-hidden>
+                        …
+                      </span>
+                    ) : (
+                      <Link
+                        key={p}
+                        className="sd-pager__page"
+                        href={withParam(base, params, 'page', p === 1 ? undefined : String(p))}
+                        aria-current={result.page === p ? 'page' : undefined}
+                      >
+                        <span className="num">{num(p, locale)}</span>
+                      </Link>
+                    ),
+                  )}
                 </nav>
               ) : null}
               <span className="sd-pager__shown">
@@ -314,4 +343,23 @@ export function Listing({
       </div>
     </div>
   );
+}
+
+/**
+ * روابط الصفحات: كلها حتى عشر، وفوقها الأولى والأخيرة وما حول الحالية (اثنتان من كل جهة)
+ * والفجوات «…» — كانت تقف عند أول عشر فلا تُبلغ الصفحة 11 فما بعدها إلا بتعديل الرابط (DISC-031).
+ */
+export function pageWindow(current: number, pages: number): (number | null)[] {
+  if (pages <= 10) return Array.from({ length: pages }, (_, i) => i + 1);
+  const shown = new Set([1, pages]);
+  const at = Math.min(Math.max(current, 1), pages);
+  for (let p = at - 2; p <= at + 2; p++) if (p >= 1 && p <= pages) shown.add(p);
+  const sorted = [...shown].sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  for (const p of sorted) {
+    const prev = out.at(-1);
+    if (typeof prev === 'number' && p - prev > 1) out.push(p - prev === 2 ? prev + 1 : null);
+    out.push(p);
+  }
+  return out;
 }

@@ -8,19 +8,25 @@ import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { useAction, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
+import { textIn } from '@/lib/i18n';
 
 interface Page {
   id: string;
   slug: string;
   titleAr: string;
   bodyAr: string;
+  /** النسخة الإنجليزية — اختيارية، بلاها يرى الزائر الإنجليزي العربي (27 نوفمبر 2026) */
+  titleEn: string | null;
+  bodyEn: string | null;
   isPublished: boolean;
   updatedAt: string;
+  /** مربوطة بأسفل الموقع (من نحن، الأسئلة، اتصل بنا، الإرجاع) — مسارها لا يتغيّر، والخادم يرفض تغييره */
+  slugLocked?: boolean;
 }
 
 type Filter = 'all' | 'published' | 'draft';
 
-const EMPTY = { id: '', slug: '', titleAr: '', bodyAr: '', isPublished: false };
+const EMPTY = { id: '', slug: '', titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', isPublished: false, slugLocked: false };
 
 const FILTERS: { key: Filter; label: string; en: string }[] = [
   { key: 'all', label: 'الكل', en: 'All' },
@@ -58,7 +64,8 @@ export default function AdminPagesPage() {
 
   const save = () =>
     act.run(async () => {
-      const body = { slug: f.slug, titleAr: f.titleAr, bodyAr: f.bodyAr, isPublished: f.isPublished };
+      // الخانة الإنجليزية الفارغة تُرسَل فارغة فتمحو — الزائر الإنجليزي يرى العربي
+      const body = { slug: f.slug, titleAr: f.titleAr, bodyAr: f.bodyAr, titleEn: f.titleEn, bodyEn: f.bodyEn, isPublished: f.isPublished };
       if (f.id) await api(`/admin/pages/${f.id}`, { method: 'PUT', body });
       else await api('/admin/pages', { method: 'POST', body });
       setF(EMPTY);
@@ -122,7 +129,7 @@ export default function AdminPagesPage() {
           </EmptyState>
         ) : (
           <div className="ac2-col">
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('صفحات المحتوى', 'Content pages')}>
               <table className="table">
                 <thead>
                   <tr>
@@ -140,12 +147,12 @@ export default function AdminPagesPage() {
                   {shown.map((p) => (
                     <tr key={p.id} data-tone={f.id === p.id ? 'selected' : undefined}>
                       <td>
-                        <strong>{p.titleAr}</strong>
+                        <strong>{textIn(locale, p.titleAr, p.titleEn)}</strong>
                       </td>
-                      <td className="num" data-label={t('الرابط', 'Link')}>
+                      <td className="num ac2-break" data-label={t('الرابط', 'Link')}>
                         /pages/{p.slug}
                       </td>
-                      <td className="ac2-muted-cell" data-label={t('آخر تعديل', 'Last edited')}>
+                      <td className="ac2-muted-cell ac2-break-soft" data-label={t('آخر تعديل', 'Last edited')}>
                         {when(p.updatedAt, locale)}
                       </td>
                       <td className="num" data-label={t('الكلمات', 'Words')}>
@@ -156,7 +163,7 @@ export default function AdminPagesPage() {
                       </td>
                       <td className="end" data-label="">
                         <span className="ac2-actions">
-                          <button type="button" className="btn btn--secondary btn--sm" aria-pressed={f.id === p.id} onClick={() => open({ id: p.id, slug: p.slug, titleAr: p.titleAr, bodyAr: p.bodyAr, isPublished: p.isPublished })}>
+                          <button type="button" className="btn btn--secondary btn--sm" aria-pressed={f.id === p.id} onClick={() => open({ id: p.id, slug: p.slug, titleAr: p.titleAr, bodyAr: p.bodyAr, titleEn: p.titleEn ?? '', bodyEn: p.bodyEn ?? '', isPublished: p.isPublished, slugLocked: p.slugLocked === true })}>
                             {t('حرّر', 'Edit')}
                           </button>
                           {p.isPublished ? (
@@ -178,13 +185,19 @@ export default function AdminPagesPage() {
         <section ref={editorRef} className="card ac2-sticky" aria-label={f.id ? t('تحرير الصفحة', 'Edit page') : t('صفحة جديدة', 'New page')}>
           <h2 className="ac2-title">{f.id ? t(`تحرير «${f.titleAr || 'صفحة'}»`, `Edit “${f.titleAr || 'page'}”`) : t('صفحة جديدة', 'New page')}</h2>
           <TextInput label={t('العنوان', 'Title')} value={f.titleAr} onChange={(e) => setF({ ...f, titleAr: e.target.value })} />
-          <TextInput label={t('المُعرّف النصّي', 'Slug')} hint={
-              // الرابط بالمعرّف المكتوب لا بمثال ثابت: «tajriba» كانت تقول «/pages/terms»
-              f.slug
-                ? t(`يظهر في الرابط: ${path(`/pages/${f.slug}`)}`, `Shown in the link: /pages/${f.slug}`)
-                : t(`يظهر في الرابط، مثلاً: ${path('/pages/terms')}`, 'Shown in the link, for example: /pages/terms')
-            } dir="ltr" className="field__control num" value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} />
+          <TextInput label={t('العنوان بالإنجليزية', 'Title in English')} optional dir="ltr" lang="en" maxLength={120} value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
+          <TextInput label={t('المُعرّف النصّي', 'Slug')} readOnly={f.slugLocked} hint={
+              // صفحات أسفل الموقع رابطها ثابت؛ وغيرها الرابط بالمعرّف المكتوب لا بمثال ثابت: «tajriba» كانت تقول «/pages/terms»
+              f.slugLocked
+                ? t('مربوطة بأسفل الموقع — لا يتغيّر رابطها', 'Linked from the site footer — its link does not change')
+                : f.slug
+                  ? t(`يظهر في الرابط: ${path(`/pages/${f.slug}`)}`, `Shown in the link: /pages/${f.slug}`)
+                  : t(`يظهر في الرابط، مثلاً: ${path('/pages/terms')}`, 'Shown in the link, for example: /pages/terms')
+            } dir="ltr" className="field__control num" value={f.slug} onChange={(e) => {
+              if (!f.slugLocked) setF({ ...f, slug: e.target.value.toLowerCase() });
+            }} />
           <TextArea label={t('النص', 'Text')} hint={t('سطر فارغ يفصل فقرة عن فقرة.', 'A blank line separates paragraphs.')} rows={14} value={f.bodyAr} onChange={(e) => setF({ ...f, bodyAr: e.target.value })} />
+          <TextArea label={t('النص بالإنجليزية', 'Text in English')} optional hint={t('بلا نصّ إنجليزي يرى زائر الموقع بالإنجليزية النص العربي.', 'Without English text, visitors browsing in English see the Arabic text.')} dir="ltr" lang="en" rows={8} value={f.bodyEn} onChange={(e) => setF({ ...f, bodyEn: e.target.value })} />
           <div className="ac2-setting__row">
             <span className="ac2-setting__label">
               <span className="field__label">{t('منشورة للزوار', 'Published for visitors')}</span>

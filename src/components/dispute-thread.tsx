@@ -8,7 +8,7 @@ import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAdminList } from '@/lib/admin';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn } from '@/lib/i18n';
 import {
   DISPUTE_REASONS,
   DISPUTE_REASONS_EN,
@@ -27,7 +27,7 @@ interface Dispute {
   createdAt: string;
   resolution: string | null;
   messages: { id: string; senderRole: string; body: string; createdAt: string }[];
-  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string }; order: { orderNumber: string } };
+  subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string; nameEn?: string | null }; order: { orderNumber: string } };
 }
 
 /** لون الحالة: المفتوح ينتظر ردّاً، والمصعَّد لدى الإدارة، والمحسوم انتهى */
@@ -133,7 +133,7 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
             <Icon name="store" size={16} />
           </span>
           <span className="sp-thread__who">
-            <span className="sp-thread__shop">{d.subOrder.vendor.nameAr}</span>
+            <span className="sp-thread__shop">{nameIn(locale, d.subOrder.vendor)}</span>
             <span className="sp-thread__ctx">
               {t('الطلب', 'Order')} <span className="num">{d.subOrder.order.orderNumber}</span> · {t('الشحنة', 'Shipment')}{' '}
               <span className="num">{d.subOrder.subOrderNumber}</span>
@@ -211,7 +211,7 @@ interface DisputeRow {
   reasonCode: string;
   status: string;
   createdAt: string;
-  subOrder: { subOrderNumber: string; vendor: { nameAr: string } };
+  subOrder: { subOrderNumber: string; vendor: { nameAr: string; nameEn?: string | null } };
   _count: { messages: number };
 }
 
@@ -273,7 +273,7 @@ export function DisputeList({ base, link, searchable = false }: { base: string; 
                   <Link href={link(r.id)} className="num">
                     {r.subOrder.subOrderNumber}
                   </Link>
-                  <span className="sp-dlist__vendor">{r.subOrder.vendor.nameAr}</span>
+                  <span className="sp-dlist__vendor">{nameIn(locale, r.subOrder.vendor)}</span>
                 </span>
               </td>
               <td data-label={t('السبب', 'Reason')}>{reasons[r.reasonCode] ?? r.reasonCode}</td>

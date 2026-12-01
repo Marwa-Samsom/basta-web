@@ -25,8 +25,9 @@ export interface WishlistItem {
   productId: string;
   slug: string;
   nameAr: string;
+  nameEn?: string | null;
   image: string | null;
-  shop: { slug: string; nameAr: string };
+  shop: { slug: string; nameAr: string; nameEn?: string | null };
   savedPrice: WishlistMoney;
   currentPrice: WishlistMoney | null;
   delta: WishlistMoney | null;

@@ -10,6 +10,7 @@ import { minorUnitDigits } from '@/lib/money';
 import { money, when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
 import { useReturnTick } from '@/lib/fresh';
+import { CommissionCodeCard } from './commission-code';
 
 interface WalletView {
   currency: string;
@@ -247,6 +248,9 @@ export default function FinancePage() {
           </section>
         );
       })}
+
+      {/* رمز خصم العمولة — من الإدارة للمتجر، لا يراه المشتري (19 نوفمبر 2026) */}
+      <CommissionCodeCard />
 
       {wallets.length > 0 ? (
         <div className={`vm-split${withdrawable.length ? '' : ' vm-split--single'}`}>

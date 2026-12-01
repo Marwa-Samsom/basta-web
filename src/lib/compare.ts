@@ -16,6 +16,8 @@ export const COMPARE_MAX = 4;
 export interface CompareItem {
   slug: string;
   nameAr: string;
+  /** الاسم الإنجليزي إن كتبه البائع — شريط المقارنة بلغة الصفحة (27 نوفمبر 2026) */
+  nameEn?: string | null;
   thumb: string | null;
 }
 

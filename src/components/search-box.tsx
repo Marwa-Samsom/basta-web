@@ -4,8 +4,31 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
-import { apiBase } from '@/lib/api';
+import { apiBase, pageLanguageHeaders } from '@/lib/api';
 import { SEARCH_MAX } from '@/lib/storefront';
+
+/** اقتراح بنوعه (29 نوفمبر 2026): المنتج والفئة كلمة بحث، والمتجر يفتح صفحته */
+type Suggestion = { kind: 'product' | 'store' | 'category'; label: string; href?: string };
+
+const KINDS = new Set(['product', 'store', 'category']);
+
+/**
+ * ردّ الخادم كما وصل: items بأنواعها، وإلا suggestions القديمة (أسماء منتجات) — وما ليس على الشكل يسقط.
+ * رابط المتجر داخل الموقع وحده (/s/…): لا يُتبع رابط خارجي من ردّ.
+ */
+function suggestionsOf(data: { suggestions?: unknown; items?: unknown } | null): Suggestion[] {
+  if (Array.isArray(data?.items)) {
+    return data.items.flatMap((raw): Suggestion[] => {
+      const item = raw as { kind?: unknown; label?: unknown; href?: unknown };
+      if (typeof item.label !== 'string' || !item.label || typeof item.kind !== 'string' || !KINDS.has(item.kind)) return [];
+      if (item.kind === 'store') return typeof item.href === 'string' && item.href.startsWith('/s/') ? [{ kind: 'store', label: item.label, href: item.href }] : [];
+      return [{ kind: item.kind as Suggestion['kind'], label: item.label }];
+    });
+  }
+  return Array.isArray(data?.suggestions)
+    ? data.suggestions.filter((s): s is string => typeof s === 'string').map((label) => ({ kind: 'product' as const, label }))
+    : [];
+}
 
 /**
  * صندوق البحث — ST-06.
@@ -19,7 +42,7 @@ function SearchBoxInner() {
   const router = useRouter();
   const params = useSearchParams();
   const [value, setValue] = useState(params.get('q') ?? '');
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = useId();
@@ -43,11 +66,10 @@ function SearchBoxInner() {
         return;
       }
       try {
-        const res = await fetch(`${apiBase()}/storefront/suggest?q=${encodeURIComponent(value)}`, { signal: abort.signal });
+        const res = await fetch(`${apiBase()}/storefront/suggest?q=${encodeURIComponent(value)}`, { signal: abort.signal, headers: pageLanguageHeaders() });
         if (res.status === 429) pausedUntil.current = Date.now() + 10_000;
-        const data = res.ok ? ((await res.json()) as { suggestions?: unknown }) : null;
-        const list = Array.isArray(data?.suggestions) ? data.suggestions.filter((s): s is string => typeof s === 'string') : [];
-        setSuggestions(list);
+        const data = res.ok ? ((await res.json()) as { suggestions?: unknown; items?: unknown }) : null;
+        setSuggestions(suggestionsOf(data));
         setActive(-1);
       } catch {
         if (!abort.signal.aborted) setSuggestions([]);
@@ -66,6 +88,14 @@ function SearchBoxInner() {
     if (term.trim()) router.push(`/search?q=${encodeURIComponent(term.trim())}`);
   }
 
+  /** المتجر يفتح صفحته ويبقى المكتوب كما هو؛ المنتج والفئة بحث بالاسم */
+  function pick(s: Suggestion): void {
+    if (s.kind === 'store' && s.href) {
+      setOpen(false);
+      router.push(s.href);
+    } else go(s.label);
+  }
+
   return (
     <form
       className="search"
@@ -74,7 +104,9 @@ function SearchBoxInner() {
       method="get"
       onSubmit={(e) => {
         e.preventDefault();
-        go(active >= 0 ? (suggestions[active] ?? value) : value);
+        const chosen = active >= 0 ? suggestions[active] : undefined;
+        if (chosen) pick(chosen);
+        else go(value);
       }}
     >
       <label htmlFor={`${listId}-input`} className="visually-hidden">
@@ -139,20 +171,25 @@ function SearchBoxInner() {
         <ul className="search__list" id={listId} role="listbox">
           {suggestions.map((s, i) => (
             <li
-              key={s}
+              key={`${s.kind}:${s.label}`}
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
               className="search__option"
               onMouseDown={(e) => {
                 e.preventDefault();
-                go(s);
+                pick(s);
               }}
+              data-kind={s.kind}
             >
               <span className="search__option-icon" aria-hidden>
-                <Icon name="search" size={16} />
+                <Icon name={s.kind === 'store' ? 'store' : s.kind === 'category' ? 'list' : 'search'} size={16} />
               </span>
-              {s}
+              <span className="search__option-label">{s.label}</span>
+              {/* النوع نصّ ظاهر لا أيقونة وحدها — قارئ الشاشة يسمع «غزة، متجر» */}
+              {s.kind !== 'product' ? (
+                <span className="search__option-kind">{s.kind === 'store' ? t('متجر', 'Shop') : t('فئة', 'Category')}</span>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -161,9 +198,44 @@ function SearchBoxInner() {
   );
 }
 
+/**
+ * ما يصل في HTML قبل JavaScript: الصندوق الحيّ يقرأ useSearchParams فيُصيَّر داخل Suspense ويصل
+ * مخفياً، فكان مكانه غلاف فارغ ولا بحث في الرأس بلا JavaScript (DISC-012). البديل نموذج GET حقيقي
+ * بالحقل والزرّ نفسيهما، وتحلّ محلّه النسخة الحيّة (الاقتراحات) حين تعمل JavaScript.
+ */
+function PlainSearchForm() {
+  const t = useT();
+  const id = useId();
+  return (
+    <form className="search" role="search" action="/search" method="get">
+      <label htmlFor={`${id}-input`} className="visually-hidden">
+        {t('ابحث في بسطة', 'Search Basta')}
+      </label>
+      <Icon name="search" size={18} className="search__icon" />
+      <input
+        id={`${id}-input`}
+        name="q"
+        type="search"
+        className="search__input"
+        placeholder={t('ابحث عن منتج أو متجر', 'Search for a product or shop')}
+        autoComplete="off"
+        maxLength={SEARCH_MAX}
+        role="combobox"
+        aria-expanded={false}
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+      />
+      <button type="submit" className="search__go">
+        {t('ابحث', 'Search')}
+      </button>
+      <ul id={`${id}-list`} role="listbox" hidden />
+    </form>
+  );
+}
+
 export function SearchBox() {
   return (
-    <Suspense fallback={<div className="search" />}>
+    <Suspense fallback={<PlainSearchForm />}>
       <SearchBoxInner />
     </Suspense>
   );

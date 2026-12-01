@@ -10,7 +10,7 @@ import { api, apiBlob } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
 import { labelOf, money, toneOf } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
-import { intlLocale, type Locale } from '@/lib/i18n';
+import { formatDate, intlLocale, nameIn, type Locale } from '@/lib/i18n';
 
 interface Point {
   day: string;
@@ -29,7 +29,7 @@ interface CurrencyReport {
   paidOrders: number;
   averageOrderMinorUnits: string;
   series: Point[];
-  topProducts: { productId: string; nameAr: string; units: number; revenueMinorUnits: string }[];
+  topProducts: { productId: string; nameAr: string; nameEn?: string | null; units: number; revenueMinorUnits: string }[];
 }
 
 interface Report {
@@ -56,7 +56,7 @@ const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
 const shift = (iso: string, days: number): string => isoDay(new Date(new Date(`${iso}T00:00:00Z`).getTime() + days * 86_400_000));
 
 const formatsOf = (locale: Locale) => ({
-  date: new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+  date: { format: (d: Date | number) => formatDate(locale, d, 'date', 'UTC') },
   short: new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
 });
 const FORMATS: Readonly<Record<Locale, ReturnType<typeof formatsOf>>> = { ar: formatsOf('ar'), en: formatsOf('en') };
@@ -216,7 +216,7 @@ function CurrencySection({ c, report, multi }: { c: CurrencyReport; report: Repo
                     {i + 1}
                   </span>
                   <span role="cell" className="vx-top__name">
-                    <Link href={`/vendor/products/${p.productId}`}>{p.nameAr}</Link>
+                    <Link href={`/vendor/products/${p.productId}`}>{nameIn(locale, p)}</Link>
                   </span>
                   <span role="cell" className="vx-top__num num">
                     {p.units}

@@ -106,6 +106,8 @@
   gap: var(--space-3);
   align-items: end;
 }
+/* التسميات بسطر واحد: تسمية إنجليزية طويلة («Discount duration (days)») كانت تلتفّ فتعلو جاراتها 22 بكسل (30 نوفمبر 2026) */
+.ac2-form .field__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ac2-form__wide { grid-column: 1 / -1; }
 .ac2-form__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
 .ac2-check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-body); min-height: var(--ctrl-h); }
@@ -120,6 +122,10 @@
 .table .ac2-code { font-size: var(--text-sm); }
 .ac2-faint { color: var(--text-faint); }
 .ac2-muted-cell { color: var(--text-muted); font-size: var(--text-xs); }
+/* خلايا تلتفّ ولا تدفع «الحالة» و«حرّر» خارج الجدول — الرابط والتاريخ أطول بالإنجليزية (PARITY-A4) */
+.table td.ac2-break { white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
+.table td.ac2-break-soft { white-space: normal; min-width: 7rem; }
+.table td .badge { white-space: nowrap; }
 .ac2-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 
 /* صفّ بخلفية حالته — منتهٍ رمادي، تحذير برتقالي خفيف */
@@ -284,6 +290,11 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
   gap: var(--space-3);
   padding: 9px var(--space-4);
   border-block-end: 1px solid var(--border-subtle);
+}
+/* سهم الترتيب بارتفاع «إزالة» جاره (30 نوفمبر 2026): كان 28 جنب 32، و28 جنب 44 على الجوال */
+.ac2-rank__item .icon-btn--sm { inline-size: var(--control-sm); block-size: var(--control-sm); }
+@media (pointer: coarse), (max-width: 640px) {
+  .ac2-rank__item .icon-btn--sm { inline-size: var(--control-lg); block-size: var(--control-lg); }
 }
 .ac2-rank__num {
   inline-size: 24px;
@@ -460,6 +471,16 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
 /* كل الإعدادات معبّأة بقيمها: ✕ عند المرور على الخانة أو الكتابة فيها، لا في كل سطر دائماً */
 .ac2-setting__row .field__clearable:not(:hover, :focus-within) > .field__clear { visibility: hidden; }
 
+/* على الجوال: الاسم سطر وحده، وتحته الخانة وزرّ «حفظ» معاً في كل الصفوف (1 ديسمبر 2026) — كانت خانة
+   بوحدة («ساعة») تتّسع جنب الاسم فينزل الزرّ وحده سطراً تحتها، وفي غيرها يبقى جنب خانته */
+@media (max-width: 640px) {
+  .ac2-setting__label { flex-basis: 100%; }
+  .ac2-unit,
+  .ac2-setting__select,
+  .field__clearable:has(> .ac2-setting__select) { flex: 1 1 0; inline-size: auto; min-width: 0; }
+  .ac2-setting__row > .field__clearable { flex: 1 1 0; min-width: 0; }
+}
+
 /* ------------------------------------------------------------ AD-17 الحملات */
 
 /* رمز الكوبون المُعلَن — لاتيني أحادي بلون نصّ العلامة كما في التصميم */
@@ -503,3 +524,19 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
   border-block-end: 1px solid var(--border-subtle);
 }
 .ac2-order__result:last-child { border-block-end: 0; }
+
+/* رموز خصم العمولة في «العمولة» — 19 نوفمبر 2026 */
+.ac2-pad { padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); }
+.ac2-redemptions { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); font-size: var(--text-xs); }
+
+/* خانتا النوافذ الإعلانية في نموذج الحملة — 21 نوفمبر 2026 */
+.ac2-popups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.ac2-popups .ac2-check { font-size: var(--text-sm); }

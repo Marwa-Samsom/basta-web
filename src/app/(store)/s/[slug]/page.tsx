@@ -4,16 +4,19 @@ import { Icon } from '@/components/icons';
 import { ProductGrid } from '@/components/product-card';
 import { EmptyState } from '@/components/ui';
 import { pageCurrency } from '@/lib/currency-server';
-import { intlLocale, nameIn, translator } from '@/lib/i18n';
+import { formatDate, nameIn, textIn, translator } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
-import { getShop, num } from '@/lib/storefront';
+import { getShop, imageUrl, num } from '@/lib/storefront';
 import { JsonLd, SITE_URL, shopJsonLd } from '@/lib/seo';
 
 type Params = { params: Promise<{ slug: string }> };
 type Props = Params & { searchParams: Promise<Record<string, string | undefined>> };
 
-/** معرّف فئة صالح أو لا تصفية — المعرّف المعطوب يردّه الخادم 400 فتسقط الصفحة */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * معرّف فئة صالح أو لا تصفية — الخادم يشترط الإصدار 4 (IsUUID('4'))، فالأصفار أو 1111… بنمط UUID
+ * كانت تصله فيردّها 400 وتسقط الصفحة؛ تُتجاهل الآن فتُعرض كل المنتجات (DISC-045)
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -51,18 +54,29 @@ export default async function ShopPage({ params, searchParams }: Props) {
     return qs ? `${base}?${qs}` : base;
   };
   const pages = Math.ceil(total / shop.pageSize);
-  const since = new Intl.DateTimeFormat(intlLocale(locale), { year: 'numeric', month: 'long' }).format(
-    new Date(vendor.since),
-  );
+  // الشعار والغلاف (VD-05) — بلاهما أيقونة المتجر والغلاف الفارغ كما كانا
+  const logo = imageUrl(vendor.logoUrl ?? null);
+  const cover = imageUrl(vendor.coverUrl ?? null);
+  const since = formatDate(locale, vendor.since, 'monthYear');
 
   return (
     <div className="sd-shop">
       {vendor.isSuspended ? null : <JsonLd data={shopJsonLd(shop)} />}
-      <div className="sd-shop__cover" aria-hidden />
+      <div className="sd-shop__cover" aria-hidden data-filled={cover ? true : undefined}>
+        {cover ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={cover} alt="" width={1600} height={500} fetchPriority="high" />
+        ) : null}
+      </div>
 
       <header className="sd-shop__head">
-        <span className="sd-shop__logo" aria-hidden>
-          <Icon name="store" size={44} />
+        <span className="sd-shop__logo" data-filled={logo ? true : undefined}>
+          {logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo} alt={t(`شعار ${vendorName}`, `${vendorName} logo`)} width={800} height={800} />
+          ) : (
+            <Icon name="store" size={44} />
+          )}
         </span>
         <div className="sd-shop__id">
           <div className="sd-shop__name-row">
@@ -130,7 +144,7 @@ export default async function ShopPage({ params, searchParams }: Props) {
                     <Icon name="truck" size={15} />
                     {t('سياسة الشحن', 'Shipping policy')}
                   </h2>
-                  <p className="sd-infocard__body">{vendor.shippingPolicyAr}</p>
+                  <p className="sd-infocard__body">{textIn(locale, vendor.shippingPolicyAr, vendor.shippingPolicyEn)}</p>
                 </section>
               ) : null}
               {vendor.returnPolicyAr ? (
@@ -139,7 +153,7 @@ export default async function ShopPage({ params, searchParams }: Props) {
                     <Icon name="return" size={15} />
                     {t('سياسة الإرجاع', 'Return policy')}
                   </h2>
-                  <p className="sd-infocard__body">{vendor.returnPolicyAr}</p>
+                  <p className="sd-infocard__body">{textIn(locale, vendor.returnPolicyAr, vendor.returnPolicyEn)}</p>
                 </section>
               ) : null}
             </div>

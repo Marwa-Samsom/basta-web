@@ -8,11 +8,11 @@ import { useOnboarding, type Onboarding } from '@/lib/vendor';
 import { OnboardingError, OnboardingFrame, OnboardingHead, OnboardingLoading } from '../onboarding-chrome';
 import { useLocale, useT } from '@/components/locale';
 import { apiBlob } from '@/lib/api';
-import { intlLocale, localized, type Locale } from '@/lib/i18n';
+import { formatDate, localized, type Locale } from '@/lib/i18n';
 
-const DATE: Readonly<Record<Locale, Intl.DateTimeFormat>> = {
-  ar: new Intl.DateTimeFormat(intlLocale('ar'), { dateStyle: 'medium', timeStyle: 'short' }),
-  en: new Intl.DateTimeFormat(intlLocale('en'), { dateStyle: 'medium', timeStyle: 'short' }),
+const DATE: Readonly<Record<Locale, { format: (d: Date) => string }>> = {
+  ar: { format: (d) => formatDate('ar', d, 'dateTime') },
+  en: { format: (d) => formatDate('en', d, 'dateTime') },
 };
 
 /** أسماء المستندات بالإنجليزية — الخادم يرسل الاسم بالعربية وحدها، فيُقرأ بالنوع */

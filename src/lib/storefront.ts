@@ -7,6 +7,7 @@
  * يصل ملف واحد.
  */
 
+import { unstable_cache } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { intlLocale, type Locale } from './i18n';
 
@@ -40,13 +41,15 @@ export interface ProductCard {
 export interface FacetBucket {
   id: string;
   label: string;
+  /** الاسم الإنجليزي إن كتبه صاحبه — labelIn يختار */
+  labelEn?: string | null;
   count: number;
 }
 
 export interface Facets {
   brands: FacetBucket[];
   vendors: FacetBucket[];
-  attributes: { attributeId: string; nameAr: string; values: FacetBucket[] }[];
+  attributes: { attributeId: string; nameAr: string; nameEn?: string | null; values: FacetBucket[] }[];
   priceRange: { minMinor: string; maxMinor: string; currency: string } | null;
 }
 
@@ -58,6 +61,8 @@ export interface ListResult {
   engine: 'meili' | 'db';
   tookMs: number;
   facets: Facets;
+  /** «هل تقصد…؟»: بحث بلا نتيجة ولا تصفية — أقرب الأسماء بلغة الصفحة (29 نوفمبر 2026) */
+  didYouMean?: string[];
 }
 
 export interface ProductPage {
@@ -73,7 +78,7 @@ export interface ProductPage {
   storeCurrency: string;
   /** فئة المنتج في متجره — null إن لم يضعه البائع في فئة */
   storeCategory: { id: string; nameAr: string; nameEn?: string | null } | null;
-  brand: { id: string; nameAr: string } | null;
+  brand: { id: string; nameAr: string; nameEn?: string | null } | null;
   vendor: {
     id: string;
     slug: string;
@@ -81,6 +86,8 @@ export interface ProductPage {
     nameEn?: string | null;
     shippingPolicyAr: string | null;
     returnPolicyAr: string | null;
+    shippingPolicyEn?: string | null;
+    returnPolicyEn?: string | null;
     ratingAvg: number;
     ratingCount: number;
   };
@@ -88,8 +95,10 @@ export interface ProductPage {
   attributes: {
     attributeId: string;
     nameAr: string;
+    nameEn?: string | null;
     code: string;
     valueAr: string | null;
+    valueEn?: string | null;
     hexColor: string | null;
     number: string | null;
     boolean: boolean | null;
@@ -105,9 +114,11 @@ export interface ProductPage {
     options: {
       attributeId: string;
       nameAr: string;
+      nameEn?: string | null;
       code: string;
       valueId: string;
       valueAr: string;
+      valueEn?: string | null;
       hexColor: string | null;
     }[];
   }[];
@@ -126,8 +137,13 @@ export interface ShopPage {
     descriptionEn?: string | null;
     shippingPolicyAr: string | null;
     returnPolicyAr: string | null;
+    shippingPolicyEn?: string | null;
+    returnPolicyEn?: string | null;
     ratingAvg: number;
     ratingCount: number;
+    /** الشعار والغلاف (VD-05) — null: أيقونة المتجر والغلاف الفارغ */
+    logoUrl?: string | null;
+    coverUrl?: string | null;
     since: string;
     isSuspended: boolean;
   };
@@ -149,6 +165,8 @@ export interface ShopCard {
   descriptionEn?: string | null;
   ratingAvg: number;
   ratingCount: number;
+  /** مصغّرة الشعار — null: أيقونة المتجر */
+  logoUrl?: string | null;
   productCount: number;
   categories: string[];
   /** الفئات نفسها بأسمائها الإنجليزية (والعربي لفئة بلا اسم إنجليزي) */
@@ -165,10 +183,34 @@ async function get<T>(path: string, revalidate = 60, currency?: string, lang?: L
   // بلا معامل — عنوانها كما كان قبل زرّ اللغة
   const query = [currency ? `currency=${currency}` : '', lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&');
   const url = query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path;
-  const res = await fetch(`${API_BASE}${url}`, { next: { revalidate } });
+  const res = await cachedFetch(revalidate)(url);
   if (res.status === 404) notFound();
-  if (!res.ok) throw new Error(`تعذّر تحميل ${path}: ${res.status}`);
-  return (await res.json()) as T;
+  return res.body as T;
+}
+
+/**
+ * التخزين يحفظ الردّ ونوعه معاً، فالـ 404 يُخزَّن كما يُخزَّن الـ 200 (DISC-062، 30 نوفمبر 2026). كان
+ * `fetch` بـ `next.revalidate` لا يكتب في مخزنه إلا ردّاً ناجحاً: منتج أوقفته الإدارة يردّ 404 عند إعادة
+ * التوليد فلا يُكتب شيء، وتبقى صفحته القديمة بسعرها تُخدم بلا نهاية. الآن يصير «غير موجود» خلال الدقيقة.
+ * خطأ الخادم (5xx) يُرمى ولا يُخزَّن، فتبقى آخر نسخة سليمة إلى أن يعود.
+ */
+type Cached = { status: 200 | 404; body: unknown };
+const cachedFetchers = new Map<number, (url: string) => Promise<Cached>>();
+async function fetchFresh(url: string): Promise<Cached> {
+  const res = await fetch(`${API_BASE}${url}`, { cache: 'no-store' });
+  if (res.status === 404) return { status: 404, body: null };
+  if (!res.ok) throw new Error(`تعذّر تحميل ${url}: ${res.status}`);
+  return { status: 200, body: await res.json() };
+}
+function cachedFetch(revalidate: number): (url: string) => Promise<Cached> {
+  // صفر = بلا تخزين (البحث، الدليل): من الخادم مباشرة كل مرة — unstable_cache لا يقبل الصفر
+  if (revalidate <= 0) return fetchFresh;
+  let fetcher = cachedFetchers.get(revalidate);
+  if (!fetcher) {
+    fetcher = unstable_cache(fetchFresh, ['storefront-get', String(revalidate)], { revalidate });
+    cachedFetchers.set(revalidate, fetcher);
+  }
+  return fetcher;
 }
 
 /**
@@ -252,6 +294,9 @@ export const getCurrencies = (): Promise<{ defaultCurrency: string; currencies: 
   }));
 
 /** دليل المتاجر — حلّ محلّ «كل الأقسام» حين صارت الفئات لكل متجر (14 أكتوبر 2026) */
+/** أطول اسم متجر يبحث فيه الخادم (ShopsQueryDto.q) — فوقه 400، ولا متجر باسم أطول منه */
+export const SHOP_NAME_MAX = 80;
+
 export function getShops(opts: { q?: string | undefined; page?: number | undefined } = {}): Promise<{
   items: ShopCard[];
   page: number;
@@ -270,6 +315,8 @@ export function getShops(opts: { q?: string | undefined; page?: number | undefin
 export interface Banner {
   id: string;
   titleAr: string | null;
+  /** نسخ إنجليزية اختيارية لما تكتبه الإدارة (27 نوفمبر 2026) — بلاها يُعرض العربي */
+  titleEn?: string | null;
   linkUrl: string | null;
   imageUrl: string;
 }
@@ -278,6 +325,8 @@ export interface ContentPage {
   slug: string;
   titleAr: string;
   bodyAr: string;
+  titleEn?: string | null;
+  bodyEn?: string | null;
   updatedAt: string;
 }
 
@@ -292,6 +341,7 @@ export const getFeatured = (currency?: string, lang?: Locale): Promise<ProductCa
 export interface Campaign {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   placement: 'home_top' | 'home_middle';
   endsAt: string;
   couponCode: string | null;
@@ -301,6 +351,35 @@ export interface Campaign {
 /** الخطأ يعني «لا حملات» لا صفحة ساقطة — والبناء لا يحتاج خادماً حيّاً */
 export const getCampaigns = (currency?: string, lang?: Locale): Promise<Campaign[]> =>
   get<Campaign[]>('/storefront/campaigns', 60, currency, lang).catch(() => []);
+
+/** كوبون متجر مشارك في حملة — على حساب متجره (21 نوفمبر 2026) */
+export interface CampaignCoupon {
+  code: string;
+  type: 'percent' | 'fixed' | 'free_shipping';
+  valueBps: number | null;
+  valueMinorUnits: string | null;
+  maxDiscountMinorUnits: string | null;
+  minOrderMinorUnits: string | null;
+  currency: string | null;
+  endsAt: string | null;
+  shop: { slug: string; nameAr: string; nameEn: string | null };
+}
+
+/** صفحة الحملة الجارية: منتجاتها وكوبونات المتاجر المشاركة */
+export interface CampaignPage {
+  id: string;
+  nameAr: string;
+  nameEn?: string | null;
+  startsAt: string;
+  endsAt: string;
+  couponCode: string | null;
+  products: ProductCard[];
+  coupons: CampaignCoupon[];
+}
+
+/** دقيقة تخزين — المنتهية أو الموقوفة 404 من الخادم فصفحة «غير موجود» */
+export const getCampaign = (id: string, currency?: string, lang?: Locale): Promise<CampaignPage> =>
+  get<CampaignPage>(`/storefront/campaigns/${encodeURIComponent(decodeParam(id))}`, 60, currency, lang);
 
 /**
  * بلا تخزين: النسخة المخزّنة 5 دقائق كانت تبقى بعد إلغاء النشر أكثر من 6 دقائق — إعادة التوليد في الخلفية
@@ -313,6 +392,8 @@ export const SEARCH_MAX = 120;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuid = (v: string) => (UUID.test(v) ? v : null);
+/** فئة المتجر يشترط الخادم فيها الإصدار 4 (IsUUID('4')) — غيره 400 يُسقط الصفحة (DISC-045) */
+const uuid4 = (v: string) => (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v) ? v : null);
 const count = (max: number) => (v: string) => (/^[1-9]\d{0,6}$/.test(v) && Number(v) <= max ? v : null);
 const minor = (v: string) => (/^\d{1,12}$/.test(v) ? v : null);
 
@@ -326,7 +407,7 @@ const minor = (v: string) => (/^\d{1,12}$/.test(v) ? v : null);
 const LIST_PARAMS: Record<string, (v: string) => string | null> = {
   q: (v) => v.slice(0, SEARCH_MAX).trim() || null,
   vendorId: uuid,
-  storeCategory: uuid,
+  storeCategory: uuid4,
   brandId: uuid,
   attrs: (v) => (v.length <= 500 && /^[0-9a-f-]{36}(,[0-9a-f-]{36})*,?$/i.test(v) ? v : null),
   minPrice: minor,

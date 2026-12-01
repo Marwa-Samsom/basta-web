@@ -8,8 +8,8 @@ import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { session } from '@/lib/api';
 import { useAdminList } from '@/lib/admin';
-import { localized, type Locale, type Translate } from '@/lib/i18n';
-import { labelOf, money, toneOf, when } from '@/lib/orders';
+import { localized, textIn, type Locale, type Translate } from '@/lib/i18n';
+import { itemName, labelOf, money, toneOf, when } from '@/lib/orders';
 import { imageUrl } from '@/lib/storefront';
 
 interface Row {
@@ -21,8 +21,9 @@ interface Row {
   payment?: { status: string; failureCode: string | null; expiresAt: string | null } | null;
   stores: {
     vendor: string;
+    vendorEn?: string | null;
     status: string;
-    items: { productNameSnapshotAr: string; imageKeySnapshot?: string | null; qty: number }[];
+    items: { productNameSnapshotAr: string; productNameSnapshotEn?: string | null; imageKeySnapshot?: string | null; qty: number }[];
   }[];
 }
 
@@ -265,9 +266,9 @@ function MyOrders() {
                         <Icon name="store" size={14} />
                       </span>
                       <span className="sp-order__vendor">
-                        <span className="sp-order__vendor-name">{s.vendor}</span>
+                        <span className="sp-order__vendor-name">{textIn(locale, s.vendor, s.vendorEn)}</span>
                         <span className="sp-order__items">
-                          {s.items.map((it) => it.productNameSnapshotAr).join(t('، ', ', '))}
+                          {s.items.map((it) => itemName(locale, it)).join(t('، ', ', '))}
                         </span>
                       </span>
                       <span className="sp-order__thumbs" aria-hidden>

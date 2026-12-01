@@ -2,7 +2,7 @@
  * أنواع الطلبات وتسمياتها في الواجهة. الحالات والأزرار تأتي من الخادم
  * (`actions` مشتقّة من آلة الحالات نفسها) — الواجهة لا تقرّر ما يُسمح.
  */
-import { intlLocale, type Locale } from './i18n';
+import { formatDate, type Locale } from './i18n';
 import { formatMoney } from './money';
 
 export type SubOrderStatus =
@@ -166,14 +166,14 @@ export function daysAr(n: number, locale: Locale = 'ar'): string {
 }
 
 export const when = (iso: string | null | undefined, locale: Locale = 'ar'): string =>
-  iso
-    ? new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
-    : '—';
+  iso ? formatDate(locale, iso, 'dateTime') : '—';
 
 export interface OrderItemView {
   id: string;
   productId: string;
   productNameSnapshotAr: string;
+  /** الاسم الإنجليزي لحظة الطلب إن كتبه البائع — null للطلبات القديمة، فيُعرض العربي */
+  productNameSnapshotEn?: string | null;
   variantLabelSnapshot: string | null;
   skuSnapshot: string;
   unitPriceMinorUnits: string;
@@ -230,7 +230,8 @@ export interface ShipmentView {
   status: string;
   shippedAt: string | null;
   deliveredAt: string | null;
-  events: { code: string; descriptionAr: string | null; location: string | null; occurredAt: string }[];
+  /** descriptionEn: وصف الحدث بالإنجليزية من رمزه — يرسله الخادم بجانب العربي المخزَّن */
+  events: { code: string; descriptionAr: string | null; descriptionEn?: string | null; location: string | null; occurredAt: string }[];
 }
 
 export interface SubOrderView {
@@ -245,7 +246,7 @@ export interface SubOrderView {
   placedAt: string;
   deliveredAt: string | null;
   cancelReason: string | null;
-  vendor: { id: string; slug: string; nameAr: string };
+  vendor: { id: string; slug: string; nameAr: string; nameEn?: string | null };
   items: OrderItemView[];
   history: HistoryRow[];
   shipment: ShipmentView | null;
@@ -334,3 +335,7 @@ export const ROLE_LABEL_EN: Record<string, string> = {
   vendor_staff: 'Seller',
   admin: 'Admin',
 };
+
+/** اسم المنتج في الطلب بلغة الصفحة: لقطته الإنجليزية إن وُجدت، وإلا العربية (27 نوفمبر 2026) */
+export const itemName = (locale: Locale, i: { productNameSnapshotAr: string; productNameSnapshotEn?: string | null }): string =>
+  locale === 'en' && i.productNameSnapshotEn?.trim() ? i.productNameSnapshotEn : i.productNameSnapshotAr;

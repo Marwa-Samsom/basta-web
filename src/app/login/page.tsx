@@ -3,12 +3,13 @@
 import '@/styles/screens/identity.css';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type RefObject, Suspense, useRef, useState } from 'react';
+import { type RefObject, Suspense, useEffect, useRef, useState } from 'react';
 import { api, ApiError, session, type Tokens } from '@/lib/api';
 import { syncAccountCurrency } from '@/lib/currency';
 import { digitsOnly } from '@/lib/digits';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
+import { clearSessionExpiredFlag, peekSessionExpiredFlag } from '@/components/session-expired';
 import { Field, TextInput } from '@/components/ui';
 import { homeFor, internalPath, withNext } from '@/lib/safe-path';
 
@@ -147,6 +148,9 @@ function LoginForm() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // وصل هنا لأن جلسته انتهت (SessionExpiredRedirect) — يُقال له ذلك بدل نموذج دخول بلا سبب
+  const [expired] = useState(peekSessionExpiredFlag);
+  useEffect(clearSessionExpiredFlag, []);
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
@@ -216,6 +220,11 @@ function LoginForm() {
             <div className="alert alert--danger ac-note" role="alert">
               <Icon name="alert" size={16} />
               <span>{error}</span>
+            </div>
+          ) : expired ? (
+            <div className="alert alert--info ac-note" role="status">
+              <Icon name="info" size={16} />
+              <span>{t('انتهت جلستك — ادخل من جديد لتكمل.', 'Your session has ended — sign in again to continue.')}</span>
             </div>
           ) : null}
 

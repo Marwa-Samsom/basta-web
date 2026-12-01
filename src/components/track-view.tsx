@@ -18,7 +18,7 @@ interface Tracking {
   status: string;
   shippedAt: string | null;
   deliveredAt: string | null;
-  events: { code: string; descriptionAr: string | null; location: string | null; occurredAt: string }[];
+  events: { code: string; descriptionAr: string | null; descriptionEn?: string | null; location: string | null; occurredAt: string }[];
 }
 
 /** مسار الشحنة بترتيب شركة الشحن — الحدث لا يعود للخلف */
@@ -163,8 +163,9 @@ function Result({ t: tr }: { t: Tracking }) {
     [...tr.events].reverse().find((e) => e.code === code)?.occurredAt ?? null;
   const eventText = (e: Tracking['events'][number]): string => {
     const label = STATUS_TEXT[e.code];
-    // بالإنجليزية: وصف الحدث من رمزه — وصف الخادم عربي
-    if (locale === 'en' && label) return label.en;
+    // بالإنجليزية: وصف الخادم الإنجليزي (من رمز الحدث، أو من وصفه العربي لصفّ قديم)، ثم وصف الرمز هنا
+    const en = locale === 'en' ? (e.descriptionEn ?? label?.en) : undefined;
+    if (en) return en;
     return e.descriptionAr ?? label?.label ?? e.code;
   };
 

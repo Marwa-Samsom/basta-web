@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { use, useState } from 'react';
 import { Feedback, Loading, ReasonButton, Tabs } from '@/components/admin';
+import { can, useMe } from '@/components/admin-context';
 import { Icon } from '@/components/icons';
 import { api, apiBlob } from '@/lib/api';
 import { useLocale, useT } from '@/components/locale';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn } from '@/lib/i18n';
 import { TONE, useAction, useAdminData, VENDOR_STATUS, VENDOR_STATUS_EN } from '@/lib/admin';
 import { when } from '@/lib/orders';
 
@@ -26,6 +27,7 @@ interface Vendor {
   id: string;
   slug: string;
   nameAr: string;
+  nameEn: string | null;
   country: string;
   businessType: string | null;
   status: string;
@@ -58,6 +60,7 @@ const docId = (d: Doc) => d.downloadPath?.split('/').pop() ?? null;
 export default function AdminVendorPage({ params }: { params: Promise<{ id: string }> }) {
   const t = useT();
   const locale = useLocale();
+  const me = useMe();
   const { id } = use(params);
   const { data: v, error, forbidden, reload } = useAdminData<Vendor>(`/admin/vendors/${id}`);
   const act = useAction();
@@ -99,7 +102,7 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
         </span>
         <div className="ao-profile__text">
           <div className="ao-profile__title">
-            <h1 className="ao-profile__name">{v.nameAr}</h1>
+            <h1 className="ao-profile__name">{nameIn(locale, v)}</h1>
             <span className={`badge ${TONE[v.status] ?? ''}`}>
               <span className="dot" aria-hidden />
               {localized(locale, VENDOR_STATUS, VENDOR_STATUS_EN)[v.status] ?? v.status}
@@ -114,6 +117,13 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
           </div>
         </div>
         <div className="ao-profile__actions">
+          {/* صفحة المتجر كما يراها المشتري — كان المراجع يكتب رابطها بيده (ADM-038). المحظور صفحته 404 فلا رابط له */}
+          {v.status !== 'banned' ? (
+            <a className="btn btn--secondary" href={`/s/${encodeURIComponent(v.slug)}`} target="_blank" rel="noopener noreferrer">
+              <Icon name="eye" size={16} />
+              {t('عاين صفحة المتجر', 'Preview shop page')}
+            </a>
+          ) : null}
           {v.status === 'in_review' ? (
             <>
               <button type="button" className="btn btn--primary" disabled={act.busy} onClick={() => void post('approve', {}, t('اعتُمد المتجر وأُبلغ صاحبه.', 'Shop approved and its owner notified.'))}>
@@ -153,10 +163,13 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
               {t('إعادة التفعيل', 'Reinstate')}
             </button>
           ) : null}
-          <Link className="btn btn--ghost btn--sm" href={`/admin/audit?entityId=${v.id}`}>
-            <Icon name="history" size={14} />
-            {t('سجل هذا البائع', "This seller's log")}
-          </Link>
+          {/* السجل يتطلب audit.view — بدونه كان الرابط يفتح صفحة ممنوعة (ADM-039) */}
+          {can(me, 'audit.view') ? (
+            <Link className="btn btn--ghost btn--sm" href={`/admin/audit?entityId=${v.id}`}>
+              <Icon name="history" size={14} />
+              {t('سجل هذا البائع', "This seller's log")}
+            </Link>
+          ) : null}
         </div>
       </section>
 
@@ -237,6 +250,10 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
               <div>
                 <dt>{t('الاسم التجاري', 'Trade name')}</dt>
                 <dd>{v.nameAr}</dd>
+              </div>
+              <div>
+                <dt>{t('الاسم بالإنجليزية', 'English name')}</dt>
+                <dd dir="ltr" lang="en">{v.nameEn ?? '—'}</dd>
               </div>
               <div>
                 <dt>{t('نوع النشاط', 'Business type')}</dt>

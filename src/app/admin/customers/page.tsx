@@ -78,7 +78,7 @@ export default function AdminCustomersPage() {
           {search.trim() ? t('جرّب اسماً آخر أو ابحث بالبريد أو الجوال.', 'Try another name or search by email or mobile.') : t('يظهر العملاء هنا بمجرّد تسجيلهم.', 'Customers appear here as soon as they sign up.')}
         </Empty>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('العملاء', 'Customers')}>
           <table className="table ao-table">
             <thead>
               <tr>

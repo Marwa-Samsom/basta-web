@@ -1,13 +1,18 @@
 'use client';
 
-import { useState } from 'react';
-import { api } from '@/lib/api';
+import { useRef, useState } from 'react';
+import { api, mediaUrl } from '@/lib/api';
 import { Alert, PageHead, Spinner, TextArea } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useOnboarding, type Onboarding } from '@/lib/vendor';
-import { useT } from '@/components/locale';
+import { useLocale, useT } from '@/components/locale';
+import { ImageCropDialog, type CropKind } from '@/components/image-crop';
+import { nameIn, textIn, type Translate } from '@/lib/i18n';
 
 const MAX = 2000;
+/** حدود الخادم نفسها (vendors/infrastructure/store-images) — تُفحص هنا قبل القصّ لا بدلاً منه */
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * VD-05 — ملف المتجر.
@@ -17,16 +22,23 @@ const MAX = 2000;
  */
 export default function StorePage() {
   const t = useT();
+  const locale = useLocale();
   const { data, loading, missing, error, set } = useOnboarding();
   const [form, setForm] = useState<{
     descriptionAr: string;
     descriptionEn: string;
     shippingPolicyAr: string;
     returnPolicyAr: string;
+    shippingPolicyEn: string;
+    returnPolicyEn: string;
   } | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  /** الصورة المختارة في حوار القصّ، ونوعها */
+  const [cropping, setCropping] = useState<{ kind: CropKind; file: File } | null>(null);
+  const [imageBusy, setImageBusy] = useState<CropKind | null>(null);
+  const [imageError, setImageError] = useState<{ kind: CropKind; message: string } | null>(null);
 
   /**
    * النموذج يُشتقّ من المحفوظ بلا تأثير ينسخه: النسخ داخل تأثير يعني تصييراً
@@ -38,6 +50,8 @@ export default function StorePage() {
     descriptionEn: data?.descriptionEn ?? '',
     shippingPolicyAr: data?.shippingPolicyAr ?? '',
     returnPolicyAr: data?.returnPolicyAr ?? '',
+    shippingPolicyEn: data?.shippingPolicyEn ?? '',
+    returnPolicyEn: data?.returnPolicyEn ?? '',
   };
 
   // التحويل إلى التسجيل في useOnboarding نفسه، بعد الرسم
@@ -72,6 +86,49 @@ export default function StorePage() {
   }
 
   const since = data.approvedAt ? new Date(data.approvedAt).getFullYear() : null;
+  const logo = mediaUrl(data.logoUrl);
+  const cover = mediaUrl(data.coverUrl);
+
+  /** الملف المختار يُفحص بالحدود نفسها ثم يُفتح حوار القصّ؛ القبول النهائي للخادم */
+  function pick(kind: CropKind, file: File | undefined): void {
+    setImageError(null);
+    if (!file) return;
+    if (file.type && !IMAGE_TYPES.includes(file.type)) {
+      setImageError({ kind, message: t('الصيغ المقبولة: JPEG و PNG و WebP و AVIF.', 'Accepted formats: JPEG, PNG, WebP and AVIF.') });
+      return;
+    }
+    if (file.size > IMAGE_MAX_BYTES) {
+      const size = (file.size / (1024 * 1024)).toFixed(1);
+      setImageError({ kind, message: t(`الحجم ${size} م.ب والحد 10 م.ب.`, `The size is ${size} MB and the limit is 10 MB.`) });
+      return;
+    }
+    setCropping({ kind, file });
+  }
+
+  async function uploadImage(kind: CropKind, file: File): Promise<void> {
+    setCropping(null);
+    setImageBusy(kind);
+    setImageError(null);
+    try {
+      set(await api<Onboarding>(`/vendor/onboarding/images/${kind}`, { method: 'PUT', file }));
+    } catch (err) {
+      setImageError({ kind, message: err instanceof Error ? err.message : t('تعذّر رفع الصورة.', "Couldn't upload the image.") });
+    } finally {
+      setImageBusy(null);
+    }
+  }
+
+  async function removeImage(kind: CropKind): Promise<void> {
+    setImageBusy(kind);
+    setImageError(null);
+    try {
+      set(await api<Onboarding>(`/vendor/onboarding/images/${kind}`, { method: 'DELETE' }));
+    } catch (err) {
+      setImageError({ kind, message: err instanceof Error ? err.message : t('تعذّرت إزالة الصورة.', "Couldn't remove the image.") });
+    } finally {
+      setImageBusy(null);
+    }
+  }
 
   return (
     <div className="vo-store">
@@ -96,6 +153,38 @@ export default function StorePage() {
         <form className="vo-col" onSubmit={save} noValidate>
           {failure ? <Alert tone="danger">{failure}</Alert> : null}
           {saved && !failure ? <Alert tone="success">{t('حُفظ ملف المتجر.', 'Shop profile saved.')}</Alert> : null}
+
+          <section className="card" aria-labelledby="store-images">
+            <h2 className="vo-side-title" id="store-images">
+              {t('الشعار والغلاف', 'Logo and cover')}
+            </h2>
+            <div className="vo-brand">
+              <BrandField
+                kind="logo"
+                t={t}
+                url={logo}
+                busy={imageBusy === 'logo'}
+                error={imageError?.kind === 'logo' ? imageError.message : null}
+                onPick={(file) => pick('logo', file)}
+                onRemove={() => void removeImage('logo')}
+              />
+              <BrandField
+                kind="cover"
+                t={t}
+                url={cover}
+                busy={imageBusy === 'cover'}
+                error={imageError?.kind === 'cover' ? imageError.message : null}
+                onPick={(file) => pick('cover', file)}
+                onRemove={() => void removeImage('cover')}
+              />
+            </div>
+            <p className="card__hint">
+              {t(
+                'JPEG أو PNG أو WebP حتى 10 م.ب. تُحفظ الصورة فور تأكيد القصّ وتظهر في صفحة متجرك.',
+                'JPEG, PNG or WebP up to 10 MB. The image is saved as soon as you confirm the crop and shows on your shop page.',
+              )}
+            </p>
+          </section>
 
           <section className="card" aria-labelledby="store-texts">
             <h2 className="vo-side-title" id="store-texts">
@@ -139,6 +228,29 @@ export default function StorePage() {
                 onChange={(e) => setForm({ ...values, returnPolicyAr: e.target.value })}
               />
             </div>
+            {/* نسختا السياستين بالإنجليزية — يراهما زائر الموقع بالإنجليزية، وبلاهما العربي (27 نوفمبر 2026) */}
+            <div className="grid-2">
+              <TextArea
+                label={t('سياسة الشحن بالإنجليزية', 'Shipping policy in English')}
+                optional
+                dir="ltr"
+                lang="en"
+                maxLength={MAX}
+                rows={2}
+                value={values.shippingPolicyEn}
+                onChange={(e) => setForm({ ...values, shippingPolicyEn: e.target.value })}
+              />
+              <TextArea
+                label={t('سياسة الإرجاع بالإنجليزية', 'Return policy in English')}
+                optional
+                dir="ltr"
+                lang="en"
+                maxLength={MAX}
+                rows={2}
+                value={values.returnPolicyEn}
+                onChange={(e) => setForm({ ...values, returnPolicyEn: e.target.value })}
+              />
+            </div>
             <p className="card__hint">
               {t(
                 'تظهر السياستان للمشتري قبل الشراء وتقلّلان الأسئلة والنزاعات.',
@@ -158,15 +270,25 @@ export default function StorePage() {
         <aside className="vo-preview" aria-label={t('معاينة صفحة المتجر', 'Shop page preview')}>
           <span className="vo-preview__eyebrow eyebrow">{t('معاينة حيّة', 'Live preview')}</span>
           <div className="vo-preview__card" data-density="comfortable">
-            <div className="vo-preview__cover" aria-hidden />
+            <div className="vo-preview__cover" aria-hidden data-filled={cover ? true : undefined}>
+              {cover ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={cover} alt="" />
+              ) : null}
+            </div>
             <div className="vo-preview__body">
               <div className="vo-preview__ident">
-                <span className="vo-preview__logo" aria-hidden>
-                  <Icon name="store" size={26} />
+                <span className="vo-preview__logo" aria-hidden data-filled={logo ? true : undefined}>
+                  {logo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logo} alt="" />
+                  ) : (
+                    <Icon name="store" size={26} />
+                  )}
                 </span>
                 <div className="vo-preview__meta">
                   <span className="vo-preview__title">
-                    <span className="vo-preview__name">{data.nameAr}</span>
+                    <span className="vo-preview__name">{nameIn(locale, data)}</span>
                     {data.status === 'approved' ? (
                       <span className="badge badge--success">
                         <Icon name="shield" size={12} />
@@ -175,7 +297,7 @@ export default function StorePage() {
                     ) : null}
                   </span>
                   <span className="vo-preview__sub">
-                    {data.nameEn ? <bdi>{data.nameEn}</bdi> : null}
+                    {data.nameEn ? <bdi>{locale === 'en' ? data.nameAr : data.nameEn}</bdi> : null}
                     {data.nameEn ? ' · ' : ''}
                     {since ? (
                       <>
@@ -187,27 +309,27 @@ export default function StorePage() {
                 </div>
               </div>
 
-              <p className="vo-preview__desc" data-empty={!values.descriptionAr || undefined}>
-                {values.descriptionAr ||
+              <p className="vo-preview__desc" data-empty={!textIn(locale, values.descriptionAr, values.descriptionEn) || undefined}>
+                {textIn(locale, values.descriptionAr, values.descriptionEn) ||
                   t(
                     'أضف وصفاً عربياً ليعرف المشتري ماذا تبيع ومن أين تشحن.',
-                    'Add an Arabic description so buyers know what you sell and where you ship from.',
+                    'Add a description so buyers know what you sell and where you ship from.',
                   )}
               </p>
 
               <div className="vo-preview__policies">
-                <p className="vo-preview__policy" data-empty={!values.shippingPolicyAr || undefined}>
+                <p className="vo-preview__policy" data-empty={!textIn(locale, values.shippingPolicyAr, values.shippingPolicyEn) || undefined}>
                   <Icon name="package" size={14} />
                   <span>
                     <span className="visually-hidden">{t('الشحن: ', 'Shipping: ')}</span>
-                    {values.shippingPolicyAr || t('لم تُكتب سياسة شحن.', 'No shipping policy written.')}
+                    {textIn(locale, values.shippingPolicyAr, values.shippingPolicyEn) || t('لم تُكتب سياسة شحن.', 'No shipping policy written.')}
                   </span>
                 </p>
-                <p className="vo-preview__policy" data-empty={!values.returnPolicyAr || undefined}>
+                <p className="vo-preview__policy" data-empty={!textIn(locale, values.returnPolicyAr, values.returnPolicyEn) || undefined}>
                   <Icon name="refresh" size={14} />
                   <span>
                     <span className="visually-hidden">{t('الإرجاع: ', 'Returns: ')}</span>
-                    {values.returnPolicyAr || t('لم تُكتب سياسة إرجاع.', 'No return policy written.')}
+                    {textIn(locale, values.returnPolicyAr, values.returnPolicyEn) || t('لم تُكتب سياسة إرجاع.', 'No return policy written.')}
                   </span>
                 </p>
               </div>
@@ -216,6 +338,92 @@ export default function StorePage() {
           <p className="vo-preview__foot">{t('هكذا يظهر رأس صفحة متجرك للمشترين.', 'This is how the top of your shop page looks to buyers.')}</p>
         </aside>
       </div>
+
+      <ImageCropDialog
+        file={cropping?.file ?? null}
+        kind={cropping?.kind ?? 'logo'}
+        onCancel={() => setCropping(null)}
+        onConfirm={(file) => {
+          if (cropping) void uploadImage(cropping.kind, file);
+        }}
+      />
+    </div>
+  );
+}
+
+/** حقل الشعار (مربّع) أو الغلاف (عريض): المعاينة والرفع والاستبدال والإزالة */
+function BrandField({
+  kind,
+  t,
+  url,
+  busy,
+  error,
+  onPick,
+  onRemove,
+}: {
+  kind: CropKind;
+  t: Translate;
+  url: string | null;
+  busy: boolean;
+  error: string | null;
+  onPick: (file: File | undefined) => void;
+  onRemove: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const label = kind === 'logo' ? t('الشعار', 'Logo') : t('الغلاف', 'Cover');
+  const id = `store-${kind}`;
+  return (
+    <div className="vo-brand__field" data-kind={kind}>
+      <span className="vo-brand__label" id={`${id}-label`}>
+        {label}
+        <span className="vo-brand__ratio num" dir="ltr">
+          {kind === 'logo' ? '1:1' : '16:5'}
+        </span>
+      </span>
+      <div className="vo-brand__box" data-filled={url ? true : undefined}>
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt={kind === 'logo' ? t('شعار المتجر', 'Shop logo') : t('غلاف المتجر', 'Shop cover')} />
+        ) : (
+          <Icon name="image" size={kind === 'logo' ? 24 : 28} />
+        )}
+      </div>
+      <div className="vo-brand__actions">
+        <input
+          ref={input}
+          id={id}
+          type="file"
+          accept={IMAGE_TYPES.join(',')}
+          className="visually-hidden"
+          aria-labelledby={`${id}-label`}
+          disabled={busy}
+          onChange={(e) => {
+            onPick(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+        <button type="button" className="btn btn--secondary btn--sm" disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? <Icon name="spinner" size={14} className="vo-spin" /> : <Icon name="upload" size={14} />}
+          {url
+            ? kind === 'logo'
+              ? t('استبدل الشعار', 'Replace logo')
+              : t('استبدل الغلاف', 'Replace cover')
+            : kind === 'logo'
+              ? t('ارفع الشعار', 'Upload logo')
+              : t('ارفع الغلاف', 'Upload cover')}
+        </button>
+        {url ? (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={onRemove}>
+            <Icon name="trash" size={14} />
+            {kind === 'logo' ? t('أزل الشعار', 'Remove logo') : t('أزل الغلاف', 'Remove cover')}
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <p className="vo-brand__error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
