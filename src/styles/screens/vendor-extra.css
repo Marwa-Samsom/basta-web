@@ -386,7 +386,9 @@
   .vx-bar__label { overflow: hidden; max-inline-size: 100%; }
   /* عمود بلا تاريخ بين كل تاريخين — 10 تواريخ في 340 بكسل كانت فوق بعضها */
   .vx-chart .vx-bar:nth-child(even) .vx-bar__label { visibility: hidden; }
-  .vx-kpis .stat__value { font-size: var(--text-lg); overflow-wrap: anywhere; }
+  /* الرقم يصغر على قدّ بطاقته بدل ما ينكسر بنصّه («JOD 1,366» ثم «.400») — والكسر يبقى احتياطاً للمبالغ الكبيرة جداً */
+  .vx-kpis .stat { container-type: inline-size; }
+  .vx-kpis .stat__value { font-size: clamp(var(--text-sm), 11cqi, var(--text-lg)); overflow-wrap: anywhere; }
   .vx-note__row { flex-wrap: wrap; }
   .vx-note__meta { flex: 0 1 auto; min-width: 0; }
   .vx-note__time { white-space: normal; }

@@ -133,20 +133,22 @@ function Chart({ c }: { c: CurrencyReport }) {
           </span>
         ))}
       </div>
-      {/* الرسم لقارئ الشاشة: الأرقام نفسها جدولاً */}
-      <table className="visually-hidden">
-        <caption>
-          {metric === 'sales' ? t('المبيعات', 'Sales') : t('الطلبات', 'Orders')} {t('لكل فترة', 'per period')}
-        </caption>
-        <tbody>
-          {data.map((b) => (
-            <tr key={b.title}>
-              <th scope="row">{b.title}</th>
-              <td>{text(b)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* الرسم لقارئ الشاشة: الأرقام نفسها جدولاً — داخل غلاف مخفي، لأنّ الجدول لا يصغر لعرض 1px فكان يمدّ الصفحة جانبياً على الجوال */}
+      <div className="visually-hidden">
+        <table>
+          <caption>
+            {metric === 'sales' ? t('المبيعات', 'Sales') : t('الطلبات', 'Orders')} {t('لكل فترة', 'per period')}
+          </caption>
+          <tbody>
+            {data.map((b) => (
+              <tr key={b.title}>
+                <th scope="row">{b.title}</th>
+                <td>{text(b)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="vx-hint">
         <Icon name="info" size={13} />
         {t(
