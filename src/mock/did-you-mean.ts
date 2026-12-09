@@ -31,33 +31,38 @@ function similarity(a: string, b: string): number {
 const nearness = (q: string, name: string): number =>
   Math.max(similarity(q, name), ...name.split(/\s+/).map((w) => similarity(q, w)));
 
-/** أقرب ثلاثة أسماء للبحث، أو [] إن لم يقترب شيء */
-export function nearestNames(q: string, names: string[], min = 0.4): string[] {
+/**
+ * أقرب ثلاثة أسماء للبحث، أو [] إن لم يقترب شيء. `keep` يُبقي الاسم إن كان البحث به يجد شيئاً
+ * فعلاً (في نسخة العرض: الطلب نفسه يُعاد بالاسم) — فلا يقود الاقتراح إلى قائمة فاضية أخرى.
+ */
+export function nearestNames(q: string, names: string[], keep: (name: string) => boolean = () => true, min = 0.4): string[] {
   const term = q.trim();
   if (term.length < 2) return [];
-  const seen = new Set<string>();
-  return names
-    .filter((n) => n && !seen.has(n) && seen.add(n))
+  const ranked = [...new Set(names.filter(Boolean))]
     .map((name) => ({ name, score: nearness(term, name) }))
     .filter((x) => x.score >= min && fold(x.name) !== fold(term))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map((x) => x.name);
+    .sort((a, b) => b.score - a.score);
+  const out: string[] = [];
+  for (const { name } of ranked) {
+    if (out.length === 3) break;
+    if (keep(name)) out.push(name);
+  }
+  return out;
 }
 
-const pick = (lang: 'ar' | 'en', x: { nameAr: string; nameEn?: string | null }): string =>
-  lang === 'en' && x.nameEn ? x.nameEn : x.nameAr;
+/** الاسمان معاً: من يكتب بالإنجليزي يُقترح له الاسم الإنجليزي، ومن يكتب بالعربي العربي */
+const both = (x: { nameAr: string; nameEn?: string | null }): string[] => (x.nameEn ? [x.nameAr, x.nameEn] : [x.nameAr]);
 
 /** الأسماء التي تُقترح لمسار القائمة — منتجات، متاجر، أو عملاء؛ وغيرها لا اقتراح */
-function poolFor(req: Pick<MockRequest, 'path' | 'lang'>): string[] {
-  const { path, lang } = req;
+function poolFor(req: Pick<MockRequest, 'path'>): string[] {
+  const { path } = req;
   const d = db();
   const own = path.startsWith('/vendor/');
   if (/products|inventory|picker/.test(path)) {
-    return d.products.filter((p) => !own || p.vendorId === DEMO_SHOP_ID).map((p) => pick(lang, p));
+    return d.products.filter((p) => !own || p.vendorId === DEMO_SHOP_ID).flatMap(both);
   }
-  if (/shops|vendors|commissions/.test(path)) return d.shops.map((s) => pick(lang, s));
-  if (/customers|users|orders/.test(path)) return d.customers.map((c) => pick(lang, c));
+  if (/shops|vendors|commissions/.test(path)) return d.shops.flatMap(both);
+  if (/customers|users|orders/.test(path)) return d.customers.flatMap(both);
   return [];
 }
 
@@ -67,11 +72,16 @@ const SEARCH_KEYS = ['q', 'search', 'name', 'actor', 'filter'];
  * يضيف didYouMean إلى ردّ قائمة: [] عادةً، وأقرب الأسماء إن رجعت فاضية لبحث مكتوب.
  * لا يلمس ردّاً فيه didYouMean من معالجه.
  */
-export function withDidYouMean(req: Pick<MockRequest, 'method' | 'path' | 'query' | 'lang'>, body: unknown): unknown {
+export function withDidYouMean(
+  req: Pick<MockRequest, 'method' | 'path' | 'query' | 'lang'>,
+  body: unknown,
+  found: (key: string, name: string) => boolean,
+): unknown {
   if (req.method !== 'GET' || !body || typeof body !== 'object' || Array.isArray(body)) return body;
   const rec = body as Record<string, unknown>;
   if (!Array.isArray(rec['items']) || 'didYouMean' in rec) return body;
-  const q = SEARCH_KEYS.map((k) => req.query.get(k)).find((v) => v && v.trim()) ?? '';
-  const names = q && rec['items'].length === 0 ? nearestNames(q, poolFor(req)) : [];
+  const key = SEARCH_KEYS.find((k) => req.query.get(k)?.trim());
+  const q = key ? (req.query.get(key) ?? '') : '';
+  const names = key && q && rec['items'].length === 0 ? nearestNames(q, poolFor(req), (name) => found(key, name)) : [];
   return { ...rec, didYouMean: names };
 }
