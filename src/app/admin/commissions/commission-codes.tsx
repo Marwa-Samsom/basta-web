@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Feedback, MoreButton } from '@/components/admin';
+import { Feedback, FieldError, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { useConfirm } from '@/components/confirm';
 import { DateField } from '@/components/date-field';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { ClearableInput } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 
@@ -46,7 +47,32 @@ const STATE: Record<CodeState, { label: string; en: string; tone: string }> = {
 
 // «أعلن عنه للمتاجر» مؤشَّرة افتراضياً (27 نوفمبر 2026): إعلان في لوحات المتاجر المعتمدة وإشعار وبريد
 const EMPTY = { code: '', points: '2', startsAt: '', endsAt: '', days: '30', max: '', announce: true };
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const local = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+/**
+ * «حتى» بعد أسبوع من «يُتاح من» — ومن الآن على رأس الساعة إن كانت البداية فارغة. يُغيَّر أو يُمحى، وما غيّره
+ * المدير بيده لا تلحقه البداية بعدها. كان فارغاً فيُنشر الرمز بلا نهاية ويبقى إعلانه في لوحات المتاجر ما دام
+ * الرمز شغّالاً (قرار صاحبة المشروع، 1–2 ديسمبر 2026)
+ */
+function weekAhead(start = ''): string {
+  if (start) {
+    const s = new Date(start);
+    if (!Number.isNaN(s.getTime())) return local(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7, s.getHours(), s.getMinutes()));
+  }
+  const now = new Date();
+  return local(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, now.getHours(), 0));
+}
+/** «يُتاح من» الآن على رأس الساعة، و«حتى» بعد أسبوع منها — ظاهرتان فيُرى أن النهاية محسوبة من البداية (5 ديسمبر 2026) */
+const fresh = () => {
+  const n = new Date();
+  const startsAt = local(new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), 0));
+  return { ...EMPTY, startsAt, endsAt: weekAhead(startsAt) };
+};
 const points = (bps: number) => (bps / 100).toLocaleString('en', { maximumFractionDigits: 2 });
+
+type CodeKey = 'code' | 'points' | 'days' | 'max' | 'startsAt' | 'endsAt';
+/** مسار الخادم ← خانة النموذج: النقاط والمدة والحدّ بأسمائها في الطلب */
+const CODE_FIELD: Record<string, CodeKey> = { code: 'code', pointsBps: 'points', durationDays: 'days', maxRedemptions: 'max', startsAt: 'startsAt', endsAt: 'endsAt' };
 
 /** المتاجر التي فعّلت رمزاً وحتى متى — تُجلب حين تُفتح */
 function Redemptions({ id }: { id: string }) {
@@ -84,25 +110,39 @@ export function CommissionCodes() {
   const locale = useLocale();
   const ask = useConfirm();
   const act = useAction();
-  const [f, setF] = useState(EMPTY);
+  const [f, setF] = useState(fresh);
+  /** غيّر المدير «حتى» بيده — فلا تلحق «يُتاح من» بعدها */
+  const [endTouched, setEndTouched] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const list = useAdminList<CommissionCode>('/admin/finance/commission-codes', (c) => c.id);
+  const fe = useFieldErrors<CodeKey>();
+  const edit = (key: CodeKey, patch: Partial<typeof EMPTY>) => {
+    fe.clear(key);
+    setF({ ...f, ...patch });
+  };
 
   const create = () =>
     act.run(async () => {
-      await api('/admin/finance/commission-codes', {
-        method: 'POST',
-        body: {
-          code: f.code.trim().toUpperCase(),
-          pointsBps: Math.round(Number(f.points) * 100),
-          durationDays: Number(f.days),
-          ...(f.max ? { maxRedemptions: Number(f.max) } : {}),
-          ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
-          ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
-          announce: f.announce,
-        },
-      });
-      setF(EMPTY);
+      await sendForm(
+        fe,
+        (path) => CODE_FIELD[path] ?? null,
+        t('تعذّر نشر الرمز.', "Couldn't publish the code."),
+        () =>
+          api('/admin/finance/commission-codes', {
+            method: 'POST',
+            body: {
+              code: f.code.trim().toUpperCase(),
+              pointsBps: Math.round(Number(f.points) * 100),
+              durationDays: Number(f.days),
+              ...(f.max ? { maxRedemptions: Number(f.max) } : {}),
+              ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
+              ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
+              announce: f.announce,
+            },
+          }),
+      );
+      setF(fresh());
+      setEndTouched(false);
       list.reload();
     }, f.announce
       ? t(`نُشر الرمز ${f.code.trim().toUpperCase()} وأُعلن عنه للمتاجر — تجده في «الإعلانات».`, `Code ${f.code.trim().toUpperCase()} published and announced to shops — find it in “Announcements”.`)
@@ -136,27 +176,84 @@ export function CommissionCodes() {
         <div className="ac2-form">
           <label className="field">
             <span className="field__label">{t('الرمز', 'Code')}</span>
-            <ClearableInput className="field__control num" dir="ltr" placeholder="WELCOME2" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />
+            <ClearableInput
+              className="field__control num"
+              dir="ltr"
+              placeholder="WELCOME2"
+              value={f.code}
+              onChange={(e) => edit('code', { code: e.target.value.toUpperCase() })}
+              {...invalidProps('cc-code', fe.of('code'))}
+            />
+            <FieldError id="cc-code" message={fe.of('code')} />
           </label>
           <label className="field">
             <span className="field__label">{t('نقاط من العمولة', 'Commission points off')}</span>
-            <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={f.points} onChange={(e) => setF({ ...f, points: e.target.value })} />
+            <ClearableInput
+              className="field__control num"
+              dir="ltr"
+              inputMode="decimal"
+              value={f.points}
+              onChange={(e) => edit('points', { points: e.target.value })}
+              {...invalidProps('cc-points', fe.of('points'))}
+            />
+            <FieldError id="cc-points" message={fe.of('points')} />
           </label>
           <label className="field">
             <span className="field__label">{t('مدة الخصم (أيام)', 'Discount duration (days)')}</span>
-            <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} />
+            <ClearableInput
+              className="field__control num"
+              dir="ltr"
+              inputMode="numeric"
+              value={f.days}
+              onChange={(e) => edit('days', { days: e.target.value })}
+              {...invalidProps('cc-days', fe.of('days'))}
+            />
+            <FieldError id="cc-days" message={fe.of('days')} />
           </label>
           <label className="field">
             <span className="field__label">{t('أقصى عدد متاجر', 'Maximum shops')}</span>
-            <ClearableInput className="field__control num" dir="ltr" inputMode="numeric" placeholder="∞" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} />
+            <ClearableInput
+              className="field__control num"
+              dir="ltr"
+              inputMode="numeric"
+              placeholder="∞"
+              value={f.max}
+              onChange={(e) => edit('max', { max: e.target.value })}
+              {...invalidProps('cc-max', fe.of('max'))}
+            />
+            <FieldError id="cc-max" message={fe.of('max')} />
           </label>
-          <div className="field">
+          <div className="field ac2-form__date">
             <span className="field__label">{t('يُتاح من', 'Available from')}</span>
-            <DateField withTime clearable label={t('يُتاح من', 'Available from')} value={f.startsAt} onChange={(v) => setF({ ...f, startsAt: v })} />
+            <DateField
+              withTime
+              clearable
+              label={t('يُتاح من', 'Available from')}
+              value={f.startsAt}
+              onChange={(v) => {
+                fe.clear('endsAt');
+                edit('startsAt', endTouched ? { startsAt: v } : { startsAt: v, endsAt: weekAhead(v) });
+              }}
+              invalid={fe.has('startsAt')}
+              describedBy="cc-starts-error"
+            />
+            <FieldError id="cc-starts" message={fe.of('startsAt')} />
           </div>
-          <div className="field">
+          <div className="field ac2-form__date">
             <span className="field__label">{t('حتى', 'Until')}</span>
-            <DateField withTime clearable label={t('حتى', 'Until')} value={f.endsAt} onChange={(v) => setF({ ...f, endsAt: v })} />
+            <DateField
+              withTime
+              clearable
+              label={t('حتى', 'Until')}
+              value={f.endsAt}
+              onChange={(v) => {
+                setEndTouched(true);
+                edit('endsAt', { endsAt: v });
+              }}
+              invalid={fe.has('endsAt')}
+              describedBy="cc-ends-error"
+            />
+            <FieldError id="cc-ends" message={fe.of('endsAt')} />
           </div>
           <label className="ac2-check">
             <input type="checkbox" checked={f.announce} onChange={(e) => setF({ ...f, announce: e.target.checked })} />

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState, type DragEvent } from 'react';
-import { api, mediaUrl } from '@/lib/api';
+import { api, ApiError, mediaUrl } from '@/lib/api';
 import { Alert } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
@@ -31,6 +31,12 @@ function linkOptions(variants: readonly Variant[], t: Translate) {
   };
   return { values, variantLabel };
 }
+
+/**
+ * رفضٌ يخصّ الملف نفسه (صيغته، حجمه، أبعاده) — مكانه تحت مربّع الإضافة. انقطاع الشبكة وخلل
+ * الخادم والصلاحية لا تخصّ الملف، فتبقى في الشريط
+ */
+const fileFault = (err: unknown): boolean => err instanceof ApiError && [400, 413, 415, 422].includes(err.status);
 
 const choiceOf = (image: ProductImage): string =>
   image.optionValueId ? `value:${image.optionValueId}` : image.variantId ? `variant:${image.variantId}` : '';
@@ -68,6 +74,8 @@ export function ProductImages({
   const links = useMemo(() => linkOptions(variants, t), [variants, t]);
   const input = useRef<HTMLInputElement>(null);
   const [problems, setProblems] = useState<string[]>([]);
+  /** ما رُفض من الملفات المختارة لسبب فيها — تحت مربّع «أضف صورة» بإطار أحمر (1 ديسمبر 2026) */
+  const [fileProblems, setFileProblems] = useState<string[]>([]);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [working, setWorking] = useState(false);
   /** الترتيب المرسَل قبل أن يردّ الخادم — يُعرض فوراً ويُسقط عند الردّ */
@@ -85,6 +93,7 @@ export function ProductImages({
     if (!productId || files.length === 0) return;
     const room = MAX_IMAGES - list.length;
     const found: string[] = [];
+    const failed: string[] = [];
     if (files.length > room) {
       found.push(
         room <= 0
@@ -97,6 +106,7 @@ export function ProductImages({
     }
     const chosen = files.slice(0, Math.max(room, 0));
     setProblems([]);
+    setFileProblems([]);
     setUploading({ done: 0, total: chosen.length });
     for (const [i, file] of chosen.entries()) {
       // نوع فارغ (بعض صيغ الهواتف على ويندوز) يُترك للخادم: يقرأ المحتوى لا الامتداد
@@ -111,14 +121,16 @@ export function ProductImages({
         try {
           await api(`/vendor/products/${productId}/images`, { method: 'POST', file });
         } catch (err) {
-          found.push(`${file.name}: ${err instanceof Error ? err.message : t('تعذّر رفع الصورة.', "Couldn't upload the image.")}`);
+          const line = `${file.name}: ${err instanceof Error ? err.message : t('تعذّر رفع الصورة.', "Couldn't upload the image.")}`;
+          (fileFault(err) ? found : failed).push(line);
         }
       }
       setUploading({ done: i + 1, total: chosen.length });
     }
     await onChanged().catch(() => undefined);
     setUploading(null);
-    setProblems(found);
+    setFileProblems(found);
+    setProblems(failed);
   }
 
   async function remove(image: ProductImage): Promise<void> {
@@ -319,7 +331,8 @@ export function ProductImages({
           <li>
             <button
               type="button"
-              className="vp-images__add"
+              className={fileProblems.length > 0 ? 'vp-images__add field-invalid' : 'vp-images__add'}
+              aria-describedby={fileProblems.length > 0 ? 'vp-images-error' : undefined}
               data-over={fileOver}
               disabled={disabled}
               onClick={() => input.current?.click()}
@@ -342,6 +355,22 @@ export function ProductImages({
           </li>
         ) : null}
       </ul>
+
+      {fileProblems.length === 1 ? (
+        <p className="field__error" id="vp-images-error" role="alert">
+          {fileProblems[0]}
+        </p>
+      ) : null}
+      {fileProblems.length > 1 ? (
+        <div className="field__error" id="vp-images-error" role="alert">
+          <p>{t('بعض الصور لم تُرفع:', "Some images weren't uploaded:")}</p>
+          <ul className="vp-images__problems">
+            {fileProblems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <input
         ref={input}

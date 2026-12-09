@@ -3,11 +3,13 @@
 import '@/styles/screens/dispute-thread.css';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAdminList } from '@/lib/admin';
+import { useFieldErrors } from '@/lib/field-errors';
 import { localized, nameIn } from '@/lib/i18n';
 import {
   DISPUTE_REASONS,
@@ -57,6 +59,8 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
   const [error, setError] = useState<string | null>(null);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
+  // رفض نصّ الردّ تحت خانته بإطار أحمر؛ والشريط للتصعيد والسحب والنزاع المغلق (1 ديسمبر 2026)
+  const fe = useFieldErrors<'body'>();
   const replyId = useId();
 
   const load = useCallback(async () => {
@@ -88,9 +92,13 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
     try {
       await api(`${base}/${id}${path}`, { method: 'POST', ...(payload ? { body: payload } : {}) });
       setBody('');
+      fe.reset();
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      if (path === '/messages') {
+        setError(fe.fromApi(e, ['body'], t('تعذّر إرسال الردّ.', "Couldn't send the reply.")));
+        fe.focusFirst();
+      } else setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -175,8 +183,18 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
               rows={3}
               placeholder={t('اكتب ردّك…', 'Write your reply…')}
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              aria-invalid={fe.has('body') || undefined}
+              aria-describedby={fe.has('body') ? `${replyId}-error` : undefined}
+              onChange={(e) => {
+                fe.clear('body');
+                setBody(e.target.value);
+              }}
             />
+            {fe.of('body') ? (
+              <p className="field__error" id={`${replyId}-error`} role="alert">
+                {fe.of('body')}
+              </p>
+            ) : null}
             <div className="sp-composer__actions">
               {d.status === 'open' ? (
                 <button type="button" className="btn btn--secondary btn--sm" disabled={busy} onClick={() => void act('/escalate')}>
@@ -254,6 +272,8 @@ export function DisputeList({ base, link, searchable = false }: { base: string; 
         </span>
       ) : null}
       {shown.length === 0 ? <p className="small muted">{t(`لا نزاع يطابق «${term}».`, `No dispute matches “${term}”.`)}</p> : null}
+      {/* «هل تقصد…؟» من نزاعات صاحب القائمة وحده (1 ديسمبر 2026) */}
+      {shown.length === 0 ? <DidYouMean names={list.data.didYouMean} locale={locale} onPick={setFilter} /> : null}
     <div className="table-wrap sp-dlist">
       <table className="table">
         <thead>

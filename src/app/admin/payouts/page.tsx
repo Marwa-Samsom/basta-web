@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { AdminHeader, Empty, Feedback, Loading, MoreButton, ReasonButton, SearchBox, SortButton, Tabs } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Empty, Feedback, FieldError, Loading, MoreButton, ReasonButton, SearchBox, SortButton, Tabs, invalidProps, sendForm } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
@@ -11,6 +12,7 @@ import { money, when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { localized } from '@/lib/i18n';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface Payout {
   id: string;
@@ -63,6 +65,8 @@ export default function AdminPayoutsPage() {
   const { data, error, forbidden, reload } = list;
   const act = useAction();
   const [refs, setRefs] = useState<Record<string, string>>({});
+  // مرجع التحويل لكل صفّ بمعرّف الطلب: خطؤه تحت خانة صفّه
+  const fe = useFieldErrors<string>();
 
   return (
     <div className="ao-page">
@@ -103,7 +107,7 @@ export default function AdminPayoutsPage() {
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
         search.trim() ? (
-          <Empty
+          <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
             icon="search"
             title={t('لا طلبات بهذا البحث', 'No requests match this search')}
             actions={
@@ -196,8 +200,9 @@ export default function AdminPayoutsPage() {
                             placeholder={t('مرجع التحويل', 'Transfer reference')}
                             dir="ltr"
                             value={refs[p.id] ?? ''}
-                            onChange={(e) => setRefs({ ...refs, [p.id]: e.target.value })}
+                            onChange={(e) => (fe.clear(p.id), setRefs({ ...refs, [p.id]: e.target.value }))}
                             aria-label={t('مرجع التحويل', 'Transfer reference')}
+                            {...invalidProps(`payout-ref-${p.id}`, fe.of(p.id))}
                           />
                           <button
                             type="button"
@@ -205,13 +210,16 @@ export default function AdminPayoutsPage() {
                             disabled={act.busy || (refs[p.id]?.trim().length ?? 0) < 3}
                             onClick={() =>
                               void act.run(async () => {
-                                await api(`/admin/finance/payouts/${p.id}/paid`, { method: 'POST', body: { transferReference: refs[p.id] } });
+                                await sendForm(fe, (path) => (path === 'transferReference' ? p.id : null), t('تعذّر تسجيل التحويل.', "Couldn't record the transfer."), () =>
+                                  api(`/admin/finance/payouts/${p.id}/paid`, { method: 'POST', body: { transferReference: refs[p.id] } }),
+                                );
                                 reload();
                               }, t('سُجّل التحويل وأُبلغ البائع.', 'Transfer recorded and the seller notified.'))
                             }
                           >
                             {t('تسجيل التحويل', 'Record transfer')}
                           </button>
+                          <FieldError id={`payout-ref-${p.id}`} message={fe.of(p.id)} />
                         </>
                       ) : null}
                       {p.status === 'requested' || p.status === 'approved' ? (

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Icon, type IconName } from '@/components/icons';
+import { LtrCodes } from '@/components/ltr-codes';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, PageHead } from '@/components/ui';
 import { api, session } from '@/lib/api';
@@ -344,7 +345,11 @@ export default function NotificationsPage() {
                             </>
                           ) : null}
                         </span>
-                        {body ? <span className="aa-notif__body">{body}</span> : null}
+                        {body ? (
+                          <span className="aa-notif__body">
+                            <LtrCodes text={body} />
+                          </span>
+                        ) : null}
                       </span>
                       <span className="aa-notif__side">
                         <time className="aa-notif__time" dateTime={n.createdAt}>

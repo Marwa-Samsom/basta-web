@@ -4,6 +4,7 @@ import '@/styles/screens/vendor-coupons.css';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, ClearableInput } from '@/components/ui';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { pct } from '@/lib/admin';
@@ -46,6 +47,8 @@ function Card() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** رمز غير معروف أو لم يُتَح أو انتهى — سببه تحت الخانة لا في الشريط */
+  const fe = useFieldErrors<'code'>();
   const returned = useReturnTick();
 
   useEffect(() => {
@@ -87,10 +90,13 @@ function Card() {
     try {
       const s = await api<CommissionStatus>('/vendor/finance/commission-code', { method: 'POST', body: { code: code.trim() } });
       setStatus(s);
-      setNotice(discounted(s));
+      // سطر الحالة فوق يقول «عمولتك 8% بدل 10% حتى …» — التأكيد هنا قصير لا يكرّره (1 ديسمبر 2026)
+      setNotice(t('فُعِّل الرمز.', 'Code activated.'));
       setCode('');
+      fe.reset();
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['code'], t('تعذّر تفعيل الرمز.', "Couldn't activate the code.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -113,7 +119,23 @@ function Card() {
       >
         <label className="field">
           <span className="field__label">{t('عندك رمز خصم على العمولة؟', 'Have a commission discount code?')}</span>
-          <ClearableInput ref={input} className="field__control num" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+          <ClearableInput
+            ref={input}
+            className="field__control num"
+            dir="ltr"
+            aria-invalid={Boolean(fe.of('code')) || undefined}
+            aria-describedby={fe.of('code') ? 'vcp-commission-code-error' : undefined}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value.toUpperCase());
+              fe.clear('code');
+            }}
+          />
+          {fe.of('code') ? (
+            <p className="field__error" id="vcp-commission-code-error" role="alert">
+              {fe.of('code')}
+            </p>
+          ) : null}
         </label>
         <button type="submit" className="btn btn--primary" disabled={busy || !code.trim()}>
           {t('فعّل', 'Activate')}

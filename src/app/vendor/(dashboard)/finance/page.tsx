@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, ClearableInput, EmptyState, Field, MoreButton, PageHead } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAdminList } from '@/lib/admin';
 import { minorUnitDigits } from '@/lib/money';
 import { money, when } from '@/lib/orders';
@@ -82,6 +83,8 @@ export default function FinancePage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [amount, setAmount] = useState<Record<string, string>>({});
+  /** خطأ خانة المبلغ تحتها — خانة لكل عملة */
+  const fe = useFieldErrors<`amount-${string}`>();
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
 
@@ -104,9 +107,12 @@ export default function FinancePage() {
   const withdraw = async (w: WalletView) => {
     const minor = toMinor(amount[w.currency] ?? '', w.currency);
     if (!minor) {
-      setError(t('اكتب مبلغاً صحيحاً.', 'Enter a valid amount.'));
+      setError(null);
+      fe.replace({ [`amount-${w.currency}`]: t('اكتب مبلغاً صحيحاً.', 'Enter a valid amount.') });
+      fe.focusFirst();
       return;
     }
+    fe.reset();
     setBusy(true);
     try {
       await api('/vendor/finance/payouts', { method: 'POST', body: { currency: w.currency, amountMinorUnits: minor } });
@@ -124,7 +130,10 @@ export default function FinancePage() {
       setVersion((v) => v + 1);
       payouts.reload();
     } catch (e) {
-      setError((e as Error).message);
+      setError(
+        fe.fromApi(e, (path) => (path === 'amountMinorUnits' ? `amount-${w.currency}` : null), t('تعذّر طلب السحب.', "Couldn't request the payout.")),
+      );
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -285,11 +294,12 @@ export default function FinancePage() {
                               `أقل من الحد الأدنى للسحب ${money(w.minPayoutMinorUnits, w.currency)}`,
                               `Below the minimum payout of ${money(w.minPayoutMinorUnits, w.currency, locale)}`,
                             )
-                          : null
+                          : fe.of(`amount-${w.currency}`)
                       }
                     >
                       {(props) => (
-                        <span className="vm-amount">
+                        // الإطار على الغلاف (الخانة بوحدتها و«الكل») لا على الخانة وحدها
+                        <span className={props['aria-invalid'] ? 'vm-amount field-invalid' : 'vm-amount'}>
                           <ClearableInput
                             {...props}
                             className="vm-amount__input"
@@ -297,7 +307,10 @@ export default function FinancePage() {
                             dir="ltr"
                             placeholder={(0).toFixed(digits)}
                             value={amount[w.currency] ?? ''}
-                            onChange={(e) => setAmount({ ...amount, [w.currency]: e.target.value })}
+                            onChange={(e) => {
+                              setAmount({ ...amount, [w.currency]: e.target.value });
+                              fe.clear(`amount-${w.currency}`);
+                            }}
                           />
                           <span className="vm-amount__unit num" aria-hidden>
                             {w.currency}
@@ -305,12 +318,13 @@ export default function FinancePage() {
                           <button
                             type="button"
                             className="vm-amount__all"
-                            onClick={() =>
+                            onClick={() => {
                               setAmount({
                                 ...amount,
                                 [w.currency]: (Number(w.availableMinorUnits) / 10 ** digits).toFixed(digits),
-                              })
-                            }
+                              });
+                              fe.clear(`amount-${w.currency}`);
+                            }}
                           >
                             {t('الكل', 'All')}
                           </button>
@@ -391,7 +405,7 @@ export default function FinancePage() {
                       {p.rejectReason ? (
                         <p className="vm-payout__note vm-payout__note--danger">
                           <Icon name="alert" size={13} />
-                          <span>«{p.rejectReason}»</span>
+                          <span>{t('«', '“')}{p.rejectReason}{t('»', '”')}</span>
                         </p>
                       ) : null}
                       {p.transferReference ? (

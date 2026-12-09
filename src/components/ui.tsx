@@ -392,11 +392,14 @@ export function EmptyState({
   icon = 'package',
   title,
   children,
+  suggest,
   actions,
 }: {
   icon?: IconName;
   title: string;
   children?: ReactNode;
+  /** «هل تقصد…؟» (DidYouMean) بين الجملة والأزرار — 1 ديسمبر 2026 */
+  suggest?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
@@ -406,6 +409,7 @@ export function EmptyState({
       </span>
       <p className="empty__title">{title}</p>
       {children ? <p>{children}</p> : null}
+      {suggest}
       {actions ? <div className="row">{actions}</div> : null}
     </div>
   );

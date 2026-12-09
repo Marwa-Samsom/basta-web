@@ -144,8 +144,24 @@ export function useOnboarding(): {
     if (missing) router.replace('/vendor/register');
   }, [missing, router]);
 
-  return { data, error, loading, missing, reload, set: setData };
+  /**
+   * كل نسخة من الهوك تسمع ما تحفظه أخرى (1 ديسمبر 2026): شعار يُرفع في «ملف المتجر» يظهر في رأس اللوحة
+   * فوراً — القشرة تقرأ الملف نفسه بنسخة لها ولا يُعاد رسمها بالتنقّل.
+   */
+  useEffect(() => {
+    const sync = (e: Event) => setData((e as CustomEvent<Onboarding>).detail);
+    window.addEventListener(ONBOARDING_EVENT, sync);
+    return () => window.removeEventListener(ONBOARDING_EVENT, sync);
+  }, []);
+  const set = useCallback((next: Onboarding) => {
+    setData(next);
+    window.dispatchEvent(new CustomEvent<Onboarding>(ONBOARDING_EVENT, { detail: next }));
+  }, []);
+
+  return { data, error, loading, missing, reload, set };
 }
+
+const ONBOARDING_EVENT = 'basta:vendor-onboarding';
 
 /** `nameEn` و`symbolEn` للواجهة الإنجليزية — الرمز العربي يُكتب بالرمز الدولي هناك */
 export const CURRENCIES: readonly { code: string; nameAr: string; nameEn: string; symbol: string; symbolEn: string; digits: number }[] = [

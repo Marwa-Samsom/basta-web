@@ -8,6 +8,7 @@ import { syncAccountCurrency } from '@/lib/currency';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { TextInput } from '@/components/ui';
+import { useFieldErrors } from '@/lib/field-errors';
 import { internalPath, withNext } from '@/lib/safe-path';
 import { NewPasswordField } from '../reset/new-password-field';
 
@@ -26,14 +27,19 @@ function RegisterForm() {
   const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<keyof typeof form>();
 
-  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    fe.clear(key);
     setForm((f) => ({ ...f, [key]: e.target.value }));
+  };
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    fe.reset();
     try {
       await api('/auth/register', {
         method: 'POST',
@@ -54,7 +60,8 @@ function RegisterForm() {
       await syncAccountCurrency();
       router.push(withNext('/verify', next ?? '/account'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر إنشاء الحساب.', "Couldn't create the account."));
+      setError(fe.fromApi(err, ['fullName', 'email', 'phone', 'password'], t('تعذّر إنشاء الحساب.', "Couldn't create the account.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -88,6 +95,7 @@ function RegisterForm() {
             label={t('الاسم الكامل', 'Full name')}
             autoComplete="name"
             required
+            error={fe.of('fullName')}
             value={form.fullName}
             onChange={set('fullName')}
           />
@@ -97,6 +105,7 @@ function RegisterForm() {
             dir="ltr"
             autoComplete="email"
             required
+            error={fe.of('email')}
             value={form.email}
             onChange={set('email')}
           />
@@ -104,7 +113,11 @@ function RegisterForm() {
           <NewPasswordField
             label={t('كلمة المرور', 'Password')}
             value={form.password}
-            onChange={(password) => setForm((f) => ({ ...f, password }))}
+            error={fe.of('password')}
+            onChange={(password) => {
+              fe.clear('password');
+              setForm((f) => ({ ...f, password }));
+            }}
           />
 
           <TextInput
@@ -116,6 +129,7 @@ function RegisterForm() {
             autoComplete="tel"
             className="field__control ac-mono"
             placeholder="+962790000000"
+            error={fe.of('phone')}
             value={form.phone}
             onChange={set('phone')}
           />

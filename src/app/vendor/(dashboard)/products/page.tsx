@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Alert, EmptyState, MoreButton, PageHead, SortButton, Spinner, type SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { PRODUCTS, VARIANTS, counted } from '@/lib/arabic-count';
@@ -386,6 +387,8 @@ function ProductsList() {
                     ? t('جرّب فئة أخرى، أو انتقل إلى تبويب آخر.', 'Try another category, or switch to another tab.')
                     : t('لا منتج في هذه الحالة الآن — انتقل إلى تبويب آخر.', 'No products in this status right now — switch to another tab.')}
               </p>
+              {/* «هل تقصد…؟» من منتجات هذا المتجر وحده (1 ديسمبر 2026) */}
+              <DidYouMean names={page.didYouMean} locale={locale} onPick={setSearch} />
               {search || category ? (
                 <button
                   type="button"

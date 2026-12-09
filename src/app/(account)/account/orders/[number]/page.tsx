@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useId, useState } from 'react';
 import { AskShop } from '@/components/ask-shop';
 import { useConfirm } from '@/components/confirm';
 import { Icon, type IconName } from '@/components/icons';
@@ -34,6 +34,7 @@ import {
 import { regionName } from '@/lib/places';
 import { imageUrl } from '@/lib/storefront';
 import { useReturnTick } from '@/lib/fresh';
+import { splitApiError, useFieldErrors } from '@/lib/field-errors';
 
 interface Item extends OrderItemView {
   imageKeySnapshot?: string | null;
@@ -414,6 +415,15 @@ function StoreCard({
   const [now] = useState(() => Date.now());
   /** النجوم المختارة والرأي قبل النشر — لقطعة واحدة في كل مرة */
   const [draft, setDraft] = useState<{ itemId: string; rating: number; body: string } | null>(null);
+  /**
+   * خطأ الخانة تحتها في لوحة الإرجاع والنزاع والتقييم (1 ديسمبر 2026). لوحة واحدة مفتوحة
+   * في كل مرة، فخريطة واحدة تكفي وتُمحى عند فتح غيرها.
+   */
+  const fe = useFieldErrors<FieldKey>();
+  const openMode = (m: typeof mode) => {
+    fe.reset();
+    setMode(m);
+  };
   const canceled = ['rejected_by_vendor', 'canceled_by_customer', 'canceled_by_admin', 'refunded'].includes(s.status);
   const step = ORDER_OF[s.status] ?? -1;
   const openDispute = s.disputes.find((d) => d.status === 'open' || d.status === 'escalated');
@@ -431,12 +441,17 @@ function StoreCard({
   const reachedAt = (key: string, i: number): string | null =>
     i === 0 ? s.placedAt : ([...s.history].reverse().find((h) => h.toStatus === key)?.createdAt ?? null);
 
-  const run = async (fn: () => Promise<void>) => {
+  /** `known`: مسارات الخادم التي لها خانة في اللوحة — رسالتها تحتها، والباقي في تنبيه الصفحة */
+  const run = async (fn: () => Promise<void>, known?: (path: string) => FieldKey | null) => {
     setBusy(true);
     try {
       await fn();
     } catch (e) {
-      onError(e);
+      const split = known ? splitApiError(e, known, t('تعذّر الإرسال.', "Couldn't send.")) : null;
+      if (split && fe.replace(split.fields)) {
+        if (split.banner) onError(new Error(split.banner));
+        fe.focusFirst();
+      } else onError(e);
     } finally {
       setBusy(false);
     }
@@ -473,7 +488,7 @@ function StoreCard({
         method: 'POST',
         body: { items, reasonCode: reason, ...(text.trim() ? { description: text.trim() } : {}) },
       });
-      setMode(null);
+      openMode(null);
       onChange(
         res.order,
         t(
@@ -481,12 +496,12 @@ function StoreCard({
           'Your return request was sent to the seller. The amount is refunded as soon as they receive the items.',
         ),
       );
-    });
+    }, (p) => (p === 'description' || p === 'reasonCode' ? p : p === 'items' || p.startsWith('items.') ? 'items' : null));
 
   const submitDispute = () =>
     run(async () => {
       await api(`/me/disputes`, { method: 'POST', body: { subOrderId: s.id, reasonCode: reason, message: text } });
-      setMode(null);
+      openMode(null);
       onChange(
         null,
         // نزاع الاسترداد يُفتح مصعَّداً: لا بائع يردّ ولا تصعيد ينتظر
@@ -497,15 +512,16 @@ function StoreCard({
             )
           : t('فُتح النزاع. يردّ البائع هنا، ويمكنك تصعيده للإدارة.', 'The dispute is open. The seller replies here, and you can escalate it to admin.'),
       );
-    });
+    }, (p) => (p === 'message' || p === 'reasonCode' ? p : null));
 
   // الرأي اختياري: النجوم وحدها تكفي (26 أكتوبر 2026)
   const review = (orderItemId: string, rating: number, body: string) =>
     run(async () => {
       await api(`/me/reviews`, { method: 'POST', body: { orderItemId, rating, ...(body.trim() ? { body: body.trim() } : {}) } });
       setDraft(null);
+      fe.reset();
       onChange(null, t('شكراً — نُشرت مراجعتك بشارة «شراء موثّق».', 'Thanks — your review was published with a “Verified purchase” badge.'));
-    });
+    }, (p) => (p === 'rating' || p === 'body' ? p : null));
 
   return (
     <section className="sp-store" aria-labelledby={`store-${s.id}`}>
@@ -639,7 +655,12 @@ function StoreCard({
                 {s.reviewable && !i.review && i.refundedQty < i.qty ? (
                   <>
                     {/* النجمة تختار ولا تنشر: يكتب رأيه إن شاء ثم «انشر التقييم» */}
-                    <span className="sp-rate" role="group" aria-label={t('قيّم المنتج', 'Rate the product')}>
+                    <span
+                      className={draft?.itemId === i.id && fe.has('rating') ? 'sp-rate field-invalid' : 'sp-rate'}
+                      role="group"
+                      aria-label={t('قيّم المنتج', 'Rate the product')}
+                      aria-describedby={draft?.itemId === i.id && fe.has('rating') ? `rate-${i.id}-error` : undefined}
+                    >
                       <span className="sp-rate__label" aria-hidden>
                         {t('قيّم المنتج', 'Rate the product')}
                       </span>
@@ -652,7 +673,12 @@ function StoreCard({
                             className={`sp-rate__star${on ? ' sp-rate__star--on' : ''}`}
                             disabled={busy}
                             aria-pressed={draft?.itemId === i.id && draft.rating === n}
-                            onClick={() => setDraft({ itemId: i.id, rating: n, body: draft?.itemId === i.id ? draft.body : '' })}
+                            onClick={() => {
+                              // قطعة أخرى: لا يلحقها خطأ رأي القطعة السابقة
+                              if (draft?.itemId === i.id) fe.clear('rating');
+                              else fe.reset();
+                              setDraft({ itemId: i.id, rating: n, body: draft?.itemId === i.id ? draft.body : '' });
+                            }}
                             aria-label={t(`${n} من 5`, `${n} of 5`)}
                           >
                             <Icon name={on ? 'star-fill' : 'star'} size={18} />
@@ -660,6 +686,11 @@ function StoreCard({
                         );
                       })}
                     </span>
+                    {draft?.itemId === i.id && fe.of('rating') ? (
+                      <p className="field__error" id={`rate-${i.id}-error`} role="alert">
+                        {fe.of('rating')}
+                      </p>
+                    ) : null}
                     {draft?.itemId === i.id ? (
                       <div className="sp-rate__form">
                         <TextArea
@@ -669,7 +700,11 @@ function StoreCard({
                           maxLength={2000}
                           placeholder={t('مثلاً: القماش ناعم والمقاس مظبوط', 'For example: the fabric is soft and the size is right')}
                           value={draft.body}
-                          onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+                          error={fe.of('body')}
+                          onChange={(e) => {
+                            fe.clear('body');
+                            setDraft({ ...draft, body: e.target.value });
+                          }}
                         />
                         <div className="sp-panel__actions">
                           <button
@@ -680,7 +715,15 @@ function StoreCard({
                           >
                             {t('انشر التقييم', 'Publish review')}
                           </button>
-                          <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => setDraft(null)}>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            disabled={busy}
+                            onClick={() => {
+                              fe.reset();
+                              setDraft(null);
+                            }}
+                          >
                             {t('تراجع', 'Cancel')}
                           </button>
                         </div>
@@ -749,7 +792,7 @@ function StoreCard({
             </button>
           ) : null}
           {s.returnable ? (
-            <button type="button" className="btn btn--secondary btn--sm" onClick={() => (setMode('return'), setReason('damaged'))}>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => (openMode('return'), setReason('damaged'))}>
               <Icon name="return" size={14} />
               {t('طلب إرجاع', 'Request a return')}
             </button>
@@ -760,7 +803,7 @@ function StoreCard({
               {t('متابعة النزاع', 'View dispute')}
             </Link>
           ) : disputable || refundDisputable ? (
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => (setMode('dispute'), setReason(refundDisputable ? 'refund_missing' : 'not_received'))}>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => (openMode('dispute'), setReason(refundDisputable ? 'refund_missing' : 'not_received'))}>
               <Icon name="alert" size={14} />
               {t('لديّ مشكلة', 'I have a problem')}
             </button>
@@ -799,7 +842,12 @@ function StoreCard({
                   <select
                     className="field__control"
                     value={qty[i.id] ?? 0}
-                    onChange={(e) => setQty({ ...qty, [i.id]: Number(e.target.value) })}
+                    aria-invalid={fe.has('items') || undefined}
+                    aria-describedby={fe.has('items') ? `return-${s.id}-items-error` : undefined}
+                    onChange={(e) => {
+                      fe.clear('items');
+                      setQty({ ...qty, [i.id]: Number(e.target.value) });
+                    }}
                   >
                     {Array.from({ length: i.qty - i.refundedQty + 1 }, (_, n) => (
                       <option key={n} value={n}>
@@ -810,8 +858,31 @@ function StoreCard({
                 </label>
               ))}
             </div>
-            <ReasonSelect options={localized(locale, RETURN_REASONS, RETURN_REASONS_EN)} value={reason} onChange={setReason} />
-            <TextArea label={t('تفاصيل', 'Details')} optional value={text} onChange={(e) => setText(e.target.value)} rows={2} />
+            {fe.of('items') ? (
+              <p className="field__error" id={`return-${s.id}-items-error`} role="alert">
+                {fe.of('items')}
+              </p>
+            ) : null}
+            <ReasonSelect
+              options={localized(locale, RETURN_REASONS, RETURN_REASONS_EN)}
+              value={reason}
+              error={fe.of('reasonCode')}
+              onChange={(v) => {
+                fe.clear('reasonCode');
+                setReason(v);
+              }}
+            />
+            <TextArea
+              label={t('تفاصيل', 'Details')}
+              optional
+              value={text}
+              error={fe.of('description')}
+              onChange={(e) => {
+                fe.clear('description');
+                setText(e.target.value);
+              }}
+              rows={2}
+            />
             <div className="sp-panel__actions">
               <button
                 type="button"
@@ -821,7 +892,7 @@ function StoreCard({
               >
                 {t('أرسل طلب الإرجاع', 'Send return request')}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => setMode(null)}>
+              <button type="button" className="btn btn--ghost" onClick={() => openMode(null)}>
                 {t('تراجع', 'Cancel')}
               </button>
             </div>
@@ -851,7 +922,11 @@ function StoreCard({
                   : localized(locale, DISPUTE_REASONS, DISPUTE_REASONS_EN)
               }
               value={reason}
-              onChange={setReason}
+              error={fe.of('reasonCode')}
+              onChange={(v) => {
+                fe.clear('reasonCode');
+                setReason(v);
+              }}
             />
             <TextArea
               label={
@@ -860,14 +935,18 @@ function StoreCard({
                   : t('اشرح المشكلة للبائع', 'Explain the problem to the seller')
               }
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              error={fe.of('message')}
+              onChange={(e) => {
+                fe.clear('message');
+                setText(e.target.value);
+              }}
               rows={3}
             />
             <div className="sp-panel__actions">
               <button type="button" className="btn btn--primary" disabled={busy || text.trim().length < 10} onClick={() => void submitDispute()}>
                 {t('افتح النزاع', 'Open dispute')}
               </button>
-              <button type="button" className="btn btn--ghost" onClick={() => setMode(null)}>
+              <button type="button" className="btn btn--ghost" onClick={() => openMode(null)}>
                 {t('تراجع', 'Cancel')}
               </button>
             </div>
@@ -923,18 +1002,42 @@ function refundTotals(stores: Store[]): { done: bigint; pending: bigint } {
   return { done, pending };
 }
 
-function ReasonSelect({ options, value, onChange }: { options: Record<string, string>; value: string; onChange: (v: string) => void }) {
+function ReasonSelect({
+  options,
+  value,
+  onChange,
+  error,
+}: {
+  options: Record<string, string>;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | undefined;
+}) {
   const t = useT();
+  const errorId = `${useId()}-error`;
   return (
     <label className="field">
       <span className="field__label">{t('السبب', 'Reason')}</span>
-      <select className="field__control" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select
+        className="field__control"
+        value={value}
+        aria-invalid={Boolean(error) || undefined}
+        aria-describedby={error ? errorId : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {Object.entries(options).map(([k, v]) => (
           <option key={k} value={k}>
             {v}
           </option>
         ))}
       </select>
+      {error ? (
+        <span className="field__error" id={errorId} role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
+
+type FieldKey = 'items' | 'reasonCode' | 'description' | 'message' | 'rating' | 'body';

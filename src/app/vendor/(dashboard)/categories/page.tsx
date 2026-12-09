@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { useFieldErrors, type FieldErrorsApi } from '@/lib/field-errors';
 import { api } from '@/lib/api';
 import { Alert, ClearableInput, EmptyState, PageHead, Spinner } from '@/components/ui';
 import { useConfirm } from '@/components/confirm';
@@ -27,6 +28,23 @@ function categoriesLabel(n: number, locale: Locale): string {
  * متجره. والمتجر يبدأ بثماني فئات مقترحة يعدّلها (18 أكتوبر 2026)، والفئة التي
  * فيها منتجات لا تُحذف قبل نقلها — لا منتج بلا فئة.
  */
+type NameKey = 'nameAr' | 'nameEn';
+
+/** سبب رفض الاسمين تحت صفّهما — الصفّ خانتان متجاورتان فالسبب يأخذ سطراً كاملاً تحتهما */
+function NameErrors({ fe, idPrefix }: { fe: FieldErrorsApi<NameKey>; idPrefix: string }) {
+  return (
+    <>
+      {(['nameAr', 'nameEn'] as const).map((k) =>
+        fe.of(k) ? (
+          <p key={k} className="field__error" id={`${idPrefix}-${k}-error`} role="alert" style={{ flexBasis: '100%' }}>
+            {fe.of(k)}
+          </p>
+        ) : null,
+      )}
+    </>
+  );
+}
+
 export default function VendorCategoriesPage() {
   const t = useT();
   const locale = useLocale();
@@ -39,8 +57,12 @@ export default function VendorCategoriesPage() {
   const [draft, setDraft] = useState('');
   const [draftEn, setDraftEn] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string; nameEn: string } | null>(null);
-  /** الاسم الإنجليزي الناقص في «فئة جديدة» أو في إعادة التسمية — الحقل يُعلَّم والرسالة فوق */
-  const [missingEn, setMissingEn] = useState<'add' | 'rename' | null>(null);
+  /**
+   * خطأ كل خانة تحتها بإطار أحمر (1 ديسمبر 2026): «فئة جديدة» وإعادة التسمية نموذجان، لكلٍّ أخطاؤه.
+   * الشريط لما لا يخصّ خانة (حدّ الفئات، فئة فيها منتجات).
+   */
+  const addFe = useFieldErrors<NameKey>();
+  const renameFe = useFieldErrors<NameKey>();
 
   /** الاسم الإنجليزي إلزامي — قرار صاحبة المشروع 27 نوفمبر 2026، والخادم يرفض غيابه برسالته */
   const englishRequired = t('اكتب اسم الفئة بالإنجليزية.', 'Enter the category name in English.');
@@ -48,15 +70,16 @@ export default function VendorCategoriesPage() {
   /**
    * يمنع الإرسال بلا اسم إنجليزي أو باسم فيه حرف عربي (29 نوفمبر 2026)، ويقول السبب بدل زرّ معطّل صامت
    */
-  function requireEnglish(value: string, where: 'add' | 'rename'): boolean {
+  function requireEnglish(value: string, fe: FieldErrorsApi<NameKey>): boolean {
     const problem = !value.trim() ? englishRequired : hasArabicLetters(value) ? t(...ENGLISH_NAME_LETTERS) : null;
     if (!problem) {
-      setMissingEn(null);
+      fe.clear('nameEn');
       return true;
     }
     setNotice(null);
-    setError(problem);
-    setMissingEn(where);
+    setError(null);
+    fe.set('nameEn', problem);
+    fe.focusFirst();
     return false;
   }
 
@@ -95,17 +118,22 @@ export default function VendorCategoriesPage() {
   }
 
   /** كل كتابة تمرّ هنا: رسالة النجاح أو الخطأ، ثم القائمة من الخادم */
-  async function run(fn: () => Promise<unknown>, done: string): Promise<boolean> {
+  async function run(fn: () => Promise<unknown>, done: string, fe?: FieldErrorsApi<NameKey>): Promise<boolean> {
     setBusy(true);
     setError(null);
     setNotice(null);
+    fe?.reset();
     try {
       await fn();
       setNotice(done);
       await load();
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّرت العملية.', 'The operation failed.'));
+      if (fe) {
+        // الاسم المرفوض سببه تحت خانته، والباقي للشريط
+        setError(fe.fromApi(err, ['nameAr', 'nameEn'], t('تعذّرت العملية.', 'The operation failed.')));
+        fe.focusFirst();
+      } else setError(err instanceof Error ? err.message : t('تعذّرت العملية.', 'The operation failed.'));
       return false;
     } finally {
       setBusy(false);
@@ -116,11 +144,12 @@ export default function VendorCategoriesPage() {
     const name = draft.trim();
     if (!name) return;
     const nameEn = draftEn.trim();
-    if (!requireEnglish(nameEn, 'add')) return;
+    if (!requireEnglish(nameEn, addFe)) return;
     if (
       await run(
         () => api('/vendor/categories', { method: 'POST', body: { nameAr: name, nameEn } }),
         t(`أُضيفت «${name}».`, `Added “${nameEn}”.`),
+        addFe,
       )
     ) {
       setDraft('');
@@ -132,8 +161,14 @@ export default function VendorCategoriesPage() {
     if (!editing?.name.trim()) return;
     const { id, name, nameEn } = editing;
     // الإنجليزي إلزامي: فارغاً لا يُرسل — والفئة القديمة بلا اسم إنجليزي تأخذه عند إعادة تسميتها
-    if (!requireEnglish(nameEn, 'rename')) return;
-    if (await run(() => api(`/vendor/categories/${id}`, { method: 'PATCH', body: { nameAr: name.trim(), nameEn: nameEn.trim() } }), t('حُفظ الاسم.', 'Name saved.'))) {
+    if (!requireEnglish(nameEn, renameFe)) return;
+    if (
+      await run(
+        () => api(`/vendor/categories/${id}`, { method: 'PATCH', body: { nameAr: name.trim(), nameEn: nameEn.trim() } }),
+        t('حُفظ الاسم.', 'Name saved.'),
+        renameFe,
+      )
+    ) {
       setEditing(null);
     }
   };
@@ -215,8 +250,13 @@ export default function VendorCategoriesPage() {
               maxLength={80}
               aria-label={locale === 'en' ? 'New category — Arabic name (required)' : undefined}
               placeholder={t('مثل: قمصان صيفية', 'Arabic name, e.g. قمصان صيفية')}
+              aria-invalid={addFe.of('nameAr') ? true : undefined}
+              aria-describedby={addFe.of('nameAr') ? 'vc-new-nameAr-error' : undefined}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                addFe.clear('nameAr');
+                setDraft(e.target.value);
+              }}
             />
             <ClearableInput
               className="field__control vc-add__en"
@@ -224,12 +264,13 @@ export default function VendorCategoriesPage() {
               maxLength={80}
               aria-label={t('اسم الفئة بالإنجليزية — إلزامي', 'Category name in English — required')}
               aria-required
-              aria-invalid={missingEn === 'add'}
+              aria-invalid={addFe.of('nameEn') ? true : undefined}
+              aria-describedby={addFe.of('nameEn') ? 'vc-new-nameEn-error' : undefined}
               placeholder={t('بالإنجليزية، مثل: Summer shirts', 'English name, e.g. Summer shirts')}
               value={draftEn}
               onChange={(e) => {
+                addFe.clear('nameEn');
                 setDraftEn(e.target.value);
-                if (missingEn === 'add' && e.target.value.trim()) setMissingEn(null);
               }}
             />
             <button type="submit" className="btn btn--primary" disabled={busy || !draft.trim()}>
@@ -237,6 +278,7 @@ export default function VendorCategoriesPage() {
               {t('أضف الفئة', 'Add category')}
             </button>
           </div>
+          <NameErrors fe={addFe} idPrefix="vc-new" />
           <p className="field__hint">
             {t(
               'الاسمان إلزاميان: العربي، والإنجليزي الذي يراه المشتري حين يتصفّح الموقع بالإنجليزية.',
@@ -293,8 +335,13 @@ export default function VendorCategoriesPage() {
                       // يظهر الحقل بضغط البائع على «أعد التسمية» — فالتركيز فيه متوقَّع
                       autoFocus
                       maxLength={80}
+                      aria-invalid={renameFe.of('nameAr') ? true : undefined}
+                      aria-describedby={renameFe.of('nameAr') ? 'vc-rename-nameAr-error' : undefined}
                       value={editing.name}
-                      onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                      onChange={(e) => {
+                        renameFe.clear('nameAr');
+                        setEditing({ ...editing, name: e.target.value });
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') setEditing(null);
                       }}
@@ -304,13 +351,14 @@ export default function VendorCategoriesPage() {
                       dir="ltr"
                       aria-label={t(`الاسم الإنجليزي لـ«${c.nameAr}»`, `English name for “${nameIn(locale, c)}”`)}
                       aria-required
-                      aria-invalid={missingEn === 'rename'}
+                      aria-invalid={renameFe.of('nameEn') ? true : undefined}
+                      aria-describedby={renameFe.of('nameEn') ? 'vc-rename-nameEn-error' : undefined}
                       placeholder={t('بالإنجليزية (إلزامي)', 'English name (required)')}
                       maxLength={80}
                       value={editing.nameEn}
                       onChange={(e) => {
+                        renameFe.clear('nameEn');
                         setEditing({ ...editing, nameEn: e.target.value });
-                        if (missingEn === 'rename' && e.target.value.trim()) setMissingEn(null);
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Escape') setEditing(null);
@@ -319,9 +367,17 @@ export default function VendorCategoriesPage() {
                     <button type="submit" className="btn btn--primary btn--sm" disabled={busy || !editing.name.trim()}>
                       {t('احفظ', 'Save')}
                     </button>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => {
+                        setEditing(null);
+                        renameFe.reset();
+                      }}
+                    >
                       {t('إلغاء', 'Cancel')}
                     </button>
+                    <NameErrors fe={renameFe} idPrefix="vc-rename" />
                   </form>
                 ) : (
                   <span className="vc-name">
@@ -360,7 +416,7 @@ export default function VendorCategoriesPage() {
                       disabled={busy}
                       onClick={() => {
                         setEditing({ id: c.id, name: c.nameAr, nameEn: c.nameEn ?? '' });
-                        setMissingEn(null);
+                        renameFe.reset();
                       }}
                     >
                       {t('أعد التسمية', 'Rename')}

@@ -888,3 +888,11 @@
   .ao-toast-region { inset-inline: var(--space-4); inset-block-end: var(--space-4); max-inline-size: none; }
   .ao-error { padding: 48px var(--space-4); }
 }
+
+/* الجوال (3 ديسمبر 2026) — M4 مبدّل العملات بلوحة المؤشّرات يتمرّر وحده، و M7 الإيميل الطويل يلتفّ */
+@media (max-width: 640px) {
+  .ao-dash > *, .ao-dash__bar > * { min-width: 0; }
+  .ao-cur { margin-inline-start: 0; min-width: 0; max-inline-size: 100%; overflow-x: auto; }
+  .ao-metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .ao-table td, .ao-stack, .ao-stack__sub { overflow-wrap: anywhere; }
+}

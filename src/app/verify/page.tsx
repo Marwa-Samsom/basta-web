@@ -8,6 +8,7 @@ import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { digitsOnly } from '@/lib/digits';
 import { api, ApiError, session } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { safeNext, withNext } from '@/lib/safe-path';
 
 interface Status {
@@ -50,6 +51,10 @@ function VerifyForm() {
   const asked = useRef(false);
   /** الخانات معطّلة أثناء الطلب فلا يثبت عليها focus() — يُطلب هنا ويُنفَّذ بعد أن تُفتح */
   const refocus = useRef(false);
+  // سبب رفض الرمز تحت خاناته بإطار أحمر؛ والشريط لإعادة الإرسال والاتصال (1 ديسمبر 2026)
+  const fe = useFieldErrors<'code'>();
+  // ثابتة بين الرسمات — داخل send لا تُعيد تشغيل جلب الحالة مع كل خطأ
+  const resetCodeError = fe.reset;
 
   const apply = useCallback((s: Status) => {
     setStatus(s);
@@ -65,6 +70,7 @@ function VerifyForm() {
       apply(s);
       setDigits(EMPTY);
       setDead(false);
+      resetCodeError();
       refocus.current = true;
     } catch (err) {
       const e = err as ApiError;
@@ -74,7 +80,7 @@ function VerifyForm() {
     } finally {
       setSending(false);
     }
-  }, [apply]);
+  }, [apply, resetCodeError]);
 
   useEffect(() => {
     if (!session.read()) {
@@ -120,6 +126,7 @@ function VerifyForm() {
   function fill(from: number, raw: string): void {
     const clean = digitsOnly(raw);
     setMsg(null);
+    fe.clear('code');
     if (clean.length > 1) {
       // لصق أو إكمال تلقائي: يتوزّع على الخانات من هذه الخانة فصاعداً
       const arr = [...digits];
@@ -137,8 +144,9 @@ function VerifyForm() {
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     if (locked) return;
-    if (code.length < CELLS) {
-      setMsg({ kind: 'error', text: t('أكمل الخانات الست.', 'Fill in all six digits.') });
+    if (fe.replace({ code: code.length < CELLS ? t('أكمل الخانات الست.', 'Fill in all six digits.') : '' })) {
+      setMsg(null);
+      fe.focusFirst();
       return;
     }
     setBusy(true);
@@ -151,7 +159,9 @@ function VerifyForm() {
       const e = err as ApiError;
       const reason = String(e.details?.['reason'] ?? '');
       if (DEAD.has(reason) || e.details?.['attemptsLeft'] === 0) setDead(true);
-      setMsg({ kind: 'error', text: e.message });
+      // الخانات تُفرَّغ ويعود المؤشّر إلى أولها (refocus) — لا focusFirst هنا
+      const banner = fe.fromApi(err, ['code'], t('تعذّر التحقّق من الرمز.', "Couldn't verify the code."));
+      setMsg(banner ? { kind: 'error', text: banner } : null);
       setDigits(EMPTY);
       refocus.current = true;
     } finally {
@@ -226,7 +236,9 @@ function VerifyForm() {
                     }}
                     className="id-otp__cell"
                     data-filled={d ? 'true' : undefined}
-                    data-error={msg?.kind === 'error' ? 'true' : undefined}
+                    data-error={fe.has('code') ? 'true' : undefined}
+                    aria-invalid={fe.has('code') || undefined}
+                    aria-describedby={fe.has('code') ? 'otp-error' : undefined}
                     type="text"
                     inputMode="numeric"
                     autoComplete={i === 0 ? 'one-time-code' : 'off'}
@@ -246,11 +258,17 @@ function VerifyForm() {
                       txt.slice(0, CELLS).split('').forEach((ch, k) => (arr[k] = ch));
                       setDigits(arr);
                       setMsg(null);
+                      fe.clear('code');
                       cells.current[Math.min(CELLS, txt.length) - 1]?.focus();
                     }}
                   />
                 ))}
               </div>
+              {fe.of('code') ? (
+                <p className="field__error" id="otp-error" role="alert">
+                  {fe.of('code')}
+                </p>
+              ) : null}
             </div>
 
             <div className="id-otp__meta">

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Loading, MoreButton, SearchBox, SortButton, Tabs } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -105,7 +106,7 @@ export default function AdminVendorsPage() {
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
         search.trim() ? (
-          <Empty
+          <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
             icon="search"
             title={t('لا متاجر بهذا البحث', 'No shops match this search')}
             actions={

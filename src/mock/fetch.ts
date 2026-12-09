@@ -1,5 +1,6 @@
 import { dispatch, type Method } from './core';
 import './handlers';
+import { withDidYouMean } from './did-you-mean';
 
 /**
  * بديل fetch للواجهة البرمجية في نسخة العرض: يأخذ العنوان والخيارات كما كانت تُرسل إلى
@@ -35,7 +36,7 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
   const langParam = url.searchParams.get('lang');
   const lang: 'ar' | 'en' = langParam === 'en' || (!langParam && (headers['accept-language'] ?? '').startsWith('en')) ? 'en' : 'ar';
 
-  const out = dispatch({
+  const req = {
     method: ((init.method ?? 'GET').toUpperCase() as Method),
     path: url.pathname.replace(/\/+$/, '') || '/',
     query: url.searchParams,
@@ -43,7 +44,10 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
     file,
     headers,
     lang,
-  });
+  };
+  const out = dispatch(req);
+  // «هل تقصد…؟» على كل قائمة ناجحة (فاضية عادةً) — نسخة العرض وحدها
+  if (out.status === 200 && out.contentType === 'application/json') out.body = withDidYouMean(req, out.body);
 
   if (out.status === 204) return new Response(null, { status: 204 });
   const payload = typeof out.body === 'string' && out.contentType !== 'application/json' ? out.body : JSON.stringify(out.body);

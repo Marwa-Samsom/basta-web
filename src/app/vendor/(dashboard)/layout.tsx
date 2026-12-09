@@ -15,6 +15,7 @@ import { DashIdent, DashShell, type DashNavGroup } from '@/components/dash-shell
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { nameIn } from '@/lib/i18n';
+import { mediaUrl } from '@/lib/api';
 import { VendorPopupHost } from '@/components/vendor-popup-host';
 
 /**
@@ -102,6 +103,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (unsent) return null;
 
   const status = STATUS[data.status];
+  // المصغّرة لا الأصل: المربّع 34 بكسل، والأصل 800 (كبطاقة المتجر في الدليل)
+  const logo = mediaUrl(data.logoUrl)?.replace(/\/full\.webp$/, '/thumb.webp') ?? null;
 
   return (
     <DashShell
@@ -112,9 +115,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           sub={status ? t(status.label, status.en) : data.status}
           tone={status?.tone}
           mark={
-            <span className="tile-icon" aria-hidden>
-              <Icon name="store" size={18} />
-            </span>
+            // شعار المتجر إن رُفع، وإلا أيقونة المتجر (1 ديسمبر 2026)
+            logo ? (
+              <span className="tile-icon dash__ident-logo" aria-hidden>
+                {/* eslint-disable-next-line @next/next/no-img-element -- صورة من الخادم بمقاس صغير ثابت */}
+                <img src={logo} alt="" data-testid="vendor-ident-logo" />
+              </span>
+            ) : (
+              <span className="tile-icon" aria-hidden>
+                <Icon name="store" size={18} />
+              </span>
+            )
           }
         />
       }

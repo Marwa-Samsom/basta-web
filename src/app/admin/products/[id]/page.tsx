@@ -6,7 +6,7 @@ import { Feedback, Loading, ReasonButton } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useLocale, useT } from '@/components/locale';
-import { localized, pick, type Bilingual } from '@/lib/i18n';
+import { localized, nameIn, pick, type Bilingual } from '@/lib/i18n';
 import { media, PRODUCT_STATUS, PRODUCT_STATUS_EN, TONE, useAction, useAdminData } from '@/lib/admin';
 import { money } from '@/lib/orders';
 
@@ -16,7 +16,7 @@ interface Detail {
   status: string;
   rejectReason: string | null;
   descriptionAr: string | null;
-  vendorCategory: { nameAr: string } | null;
+  vendorCategory: { nameAr: string; nameEn?: string | null } | null;
   currency: string;
   attributes: { attributeId: string; nameAr: string; valueAr: string | null; number: string | null; boolean: boolean | null }[];
   variants: { id: string; sku: string; options: { nameAr: string; valueAr: string }[]; price: { minorUnits: string; currency: string }; isActive: boolean; stock: { available: number } }[];
@@ -65,7 +65,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
             <span className={`badge ${TONE[p.status] ?? ''}`}>{localized(locale, PRODUCT_STATUS, PRODUCT_STATUS_EN)[p.status] ?? p.status}</span>
           </div>
           <div className="ao-review__meta">
-            {p.vendorCategory ? <span>{p.vendorCategory.nameAr}</span> : null}
+            {p.vendorCategory ? <span>{nameIn(locale, p.vendorCategory)}</span> : null}
             <span>
               <span className="num">{p.variants.length}</span> {t('متغيّراً', p.variants.length === 1 ? 'variant' : 'variants')}
             </span>

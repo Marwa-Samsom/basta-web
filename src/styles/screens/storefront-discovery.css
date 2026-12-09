@@ -1190,3 +1190,8 @@
 }
 .sd-campaign-coupons__shop { font-weight: var(--weight-bold); color: var(--text-strong); }
 .sd-campaign-coupons__value { color: var(--brand-text); font-weight: var(--weight-semi); }
+
+/* الجوال: قائمة الترتيب تُفتح نحو داخل الشاشة — كانت تمتدّ من طرف الزرّ إلى 394 بكسل (3 ديسمبر 2026) */
+@media (max-width: 640px) {
+  .sd-sort__menu { inset-inline-end: auto; inset-inline-start: 0; max-inline-size: calc(100vw - 2 * var(--space-4)); }
+}

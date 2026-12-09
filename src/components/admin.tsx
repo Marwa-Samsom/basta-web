@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
 import { useT } from './locale';
 import { Alert, Spinner, TextArea } from './ui';
+import { ApiError } from '@/lib/api';
+import type { FieldErrorsApi } from '@/lib/field-errors';
 
 /**
  * أدوات صفحات الإدارة المشتركة — ملف التصميم «Basta Admin Operations»:
@@ -107,6 +109,58 @@ export function Feedback({ error, notice }: { error: string | null; notice: stri
     </>
   );
 }
+
+/**
+ * يُرسل طلب نموذج داخل `act.run`: إن ردّه الخادم بخطأ يخصّ خانة وُضع تحتها (إطار أحمر وسببه)
+ * وأُخذ المؤشّر إلى أولها، ورُمي ما بقي للشريط وحده — والخطأ الفارغ لا يرسم `Feedback` له
+ * شريطاً، فلا يتكرّر السبب فوق النموذج وتحت الخانة (1 ديسمبر 2026). النجاح يمحو أخطاء الخانات.
+ */
+export async function sendForm<T, K extends string>(
+  fe: FieldErrorsApi<K>,
+  known: readonly K[] | ((path: string) => K | null),
+  fallback: string,
+  send: () => Promise<T>,
+  root?: ParentNode | null,
+): Promise<T> {
+  try {
+    const out = await send();
+    fe.reset();
+    return out;
+  } catch (err) {
+    const banner = fe.fromApi(err, known, fallback);
+    fe.focusFirst(root);
+    throw new Error(banner ?? '');
+  }
+}
+
+/**
+ * رفع ملف خانةٍ واحدة: رفض الملف نفسه (حجم، أبعاد، ليس صورة — 400/413) سببه تحت خانة الرفع،
+ * وانقطاع الاتصال والصلاحية يبقيان للشريط.
+ */
+export async function sendFile<T, K extends string>(fe: FieldErrorsApi<K>, field: K, send: () => Promise<T>, root?: ParentNode | null): Promise<T> {
+  fe.clear(field);
+  try {
+    return await send();
+  } catch (err) {
+    if (!(err instanceof ApiError) || (err.status !== 400 && err.status !== 413)) throw err;
+    fe.set(field, err.message);
+    fe.focusFirst(root);
+    throw new Error('');
+  }
+}
+
+/** سبب الخانة تحتها — للخانة الخام التي لا يلفّها Field: معرّفه `${id}-error` لـ aria-describedby */
+export function FieldError({ id, message }: { id: string; message: string | null | undefined }) {
+  return message ? (
+    <p className="field__error" id={`${id}-error`} role="alert">
+      {message}
+    </p>
+  ) : null;
+}
+
+/** خصائص الخانة الخام بخطئها: إطار أحمر وربطها بسببها */
+export const invalidProps = (id: string, message: string | null | undefined) =>
+  message ? ({ 'aria-invalid': true, 'aria-describedby': `${id}-error` } as const) : {};
 
 function Toast({ message }: { message: string }) {
   const t = useT();
@@ -281,12 +335,15 @@ export function Empty({
   title,
   icon = 'list',
   tone,
+  suggest,
   actions,
 }: {
   children?: ReactNode;
   title?: string;
   icon?: IconName;
   tone?: 'success' | undefined;
+  /** «هل تقصد…؟» (DidYouMean) بين الجملة والأزرار — 1 ديسمبر 2026 */
+  suggest?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
@@ -296,6 +353,7 @@ export function Empty({
       </span>
       {title ? <p className="ao-empty__title">{title}</p> : null}
       {children ? <p className={title ? 'ao-empty__body' : 'ao-empty__title'}>{children}</p> : null}
+      {suggest}
       {actions ? <div className="row">{actions}</div> : null}
     </div>
   );

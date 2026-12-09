@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { AdminHeader, Empty, Feedback, Loading, MoreButton, SearchBox, SortButton, Tabs } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Empty, Feedback, FieldError, Loading, MoreButton, SearchBox, SortButton, Tabs, invalidProps, sendForm } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
@@ -13,6 +14,7 @@ import { money, when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { translator, type Locale } from '@/lib/i18n';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface Waiting {
   orderNumber: string;
@@ -111,14 +113,18 @@ export default function AdminTransfersPage() {
   const ask = useConfirm();
   const [draft, setDraft] = useState<Record<string, { reference: string; amount: string; note: string }>>({});
   const [refundRefs, setRefundRefs] = useState<Record<string, string>>({});
+  // خانات كل صفّ بمفتاحه: «رقم الطلب:reference» للتأكيد، و«refund:المعرّف» لمرجع الردّ
+  const fe = useFieldErrors<string>();
 
   const counts = {
     incoming: incoming.data?.total,
     refunds: refunds.data?.total,
   };
 
-  const edit = (n: string, patch: Partial<{ reference: string; amount: string; note: string }>) =>
+  const edit = (n: string, patch: Partial<{ reference: string; amount: string; note: string }>) => {
+    for (const k of Object.keys(patch)) fe.clear(`${n}:${k}`);
     setDraft((d) => ({ ...d, [n]: { reference: '', amount: '', note: '', ...d[n], ...patch } }));
+  };
 
   /**
    * التسجيل يُبلغ المشتري أن ماله خرج، ولا يُتراجع عنه — والطوابير كانت تبدأ بالأقدم بلا بحث، فيُكتب
@@ -152,7 +158,9 @@ export default function AdminTransfersPage() {
     });
     if (!sure) return;
     void act.run(async () => {
-      await api(`/admin/refunds/${r.id}/transfer`, { method: 'POST', body: { reference } });
+      await sendForm(fe, (path) => (path === 'reference' ? `refund:${r.id}` : null), t('تعذّر تسجيل الردّ.', "Couldn't record the refund."), () =>
+        api(`/admin/refunds/${r.id}/transfer`, { method: 'POST', body: { reference } }),
+      );
       refunds.reload();
     }, t('سُجّل الردّ وأُبلغ المشتري بمرجعه.', 'Refund recorded and the buyer notified with its reference.'));
   };
@@ -194,7 +202,7 @@ export default function AdminTransfersPage() {
           <Loading error={incoming.error} forbidden={incoming.forbidden} onRetry={incoming.reload} />
         ) : incoming.items.length === 0 ? (
           searching ? (
-            <Empty icon="search" title={t('لا تحويل ينتظر بهذا البحث', 'No waiting transfer matches this search')} actions={clear} />
+            <Empty suggest={<DidYouMean names={incoming.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا تحويل ينتظر بهذا البحث', 'No waiting transfer matches this search')} actions={clear} />
           ) : (
             <Empty icon="wallet" title={t('لا تحويلات تنتظر التأكيد', 'No transfers awaiting confirmation')}>
               {t(
@@ -262,10 +270,17 @@ export default function AdminTransfersPage() {
                               e.preventDefault();
                               if (!received || mismatch) return;
                               void act.run(async () => {
-                                await api(`/admin/payments/transfers/${encodeURIComponent(w.orderNumber)}/confirm`, {
-                                  method: 'POST',
-                                  body: { reference: d.reference, receivedMinorUnits: received, ...(d.note.trim() ? { note: d.note } : {}) },
-                                });
+                                await sendForm(
+                                  fe,
+                                  (path) =>
+                                    path === 'reference' ? `${w.orderNumber}:reference` : path === 'receivedMinorUnits' ? `${w.orderNumber}:amount` : path === 'note' ? `${w.orderNumber}:note` : null,
+                                  t('تعذّر تأكيد التحويل.', "Couldn't confirm the transfer."),
+                                  () =>
+                                    api(`/admin/payments/transfers/${encodeURIComponent(w.orderNumber)}/confirm`, {
+                                      method: 'POST',
+                                      body: { reference: d.reference, receivedMinorUnits: received, ...(d.note.trim() ? { note: d.note } : {}) },
+                                    }),
+                                );
                                 incoming.reload();
                               }, t(`أُكّد تحويل ${w.orderNumber} — وصل الطلب إلى المتاجر.`, `Transfer for ${w.orderNumber} confirmed — the order has reached the shops.`));
                             }}
@@ -277,6 +292,7 @@ export default function AdminTransfersPage() {
                               value={d.reference}
                               onChange={(e) => edit(w.orderNumber, { reference: e.target.value })}
                               aria-label={t(`مرجع التحويل للطلب ${w.orderNumber}`, `Transfer reference for order ${w.orderNumber}`)}
+                              {...invalidProps(`tr-${w.orderNumber}-reference`, fe.of(`${w.orderNumber}:reference`))}
                             />
                             <ClearableInput
                               className="field__control num"
@@ -286,7 +302,7 @@ export default function AdminTransfersPage() {
                               value={d.amount}
                               onChange={(e) => edit(w.orderNumber, { amount: e.target.value })}
                               aria-label={t(`المبلغ الذي وصل للطلب ${w.orderNumber}`, `Amount received for order ${w.orderNumber}`)}
-                              aria-invalid={mismatch || undefined}
+                              {...invalidProps(`tr-${w.orderNumber}-amount`, mismatch ? 'mismatch' : fe.of(`${w.orderNumber}:amount`))}
                             />
                             <ClearableInput
                               className="field__control"
@@ -294,6 +310,7 @@ export default function AdminTransfersPage() {
                               value={d.note}
                               onChange={(e) => edit(w.orderNumber, { note: e.target.value })}
                               aria-label={t(`من حوّل للطلب ${w.orderNumber}`, `Who transferred for order ${w.orderNumber}`)}
+                              {...invalidProps(`tr-${w.orderNumber}-note`, fe.of(`${w.orderNumber}:note`))}
                             />
                             <button
                               type="submit"
@@ -303,8 +320,11 @@ export default function AdminTransfersPage() {
                               <Icon name="check" size={14} />
                               {t('وصل — أكّد', 'Received — confirm')}
                             </button>
+                            <FieldError id={`tr-${w.orderNumber}-reference`} message={fe.of(`${w.orderNumber}:reference`)} />
+                            {mismatch ? null : <FieldError id={`tr-${w.orderNumber}-amount`} message={fe.of(`${w.orderNumber}:amount`)} />}
+                            <FieldError id={`tr-${w.orderNumber}-note`} message={fe.of(`${w.orderNumber}:note`)} />
                             {mismatch ? (
-                              <span className="ao-rownote" role="alert">
+                              <span className="ao-rownote" role="alert" id={`tr-${w.orderNumber}-amount-error`}>
                                 <Icon name="alert" size={13} />
                                 <span>{t('لا يطابق مبلغ الطلب — لا تؤكّد تحويلاً ناقصاً أو لطلب آخر.', 'Does not match the order amount — do not confirm a short transfer or one for another order.')}</span>
                               </span>
@@ -327,7 +347,7 @@ export default function AdminTransfersPage() {
           <Loading error={refunds.error} forbidden={refunds.forbidden} onRetry={refunds.reload} />
         ) : refunds.items.length === 0 ? (
           searching ? (
-            <Empty icon="search" title={t('لا ردّ ينتظر بهذا البحث', 'No waiting refund matches this search')} actions={clear} />
+            <Empty suggest={<DidYouMean names={refunds.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا ردّ ينتظر بهذا البحث', 'No waiting refund matches this search')} actions={clear} />
           ) : (
             <Empty icon="return" title={t('لا ردود تنتظر التحويل', 'No refunds awaiting transfer')}>
               {t(
@@ -394,8 +414,9 @@ export default function AdminTransfersPage() {
                           placeholder={t('مرجع تحويلك', 'Your transfer reference')}
                           dir="ltr"
                           value={refundRefs[r.id] ?? ''}
-                          onChange={(e) => setRefundRefs({ ...refundRefs, [r.id]: e.target.value })}
+                          onChange={(e) => (fe.clear(`refund:${r.id}`), setRefundRefs({ ...refundRefs, [r.id]: e.target.value }))}
                           aria-label={t(`مرجع تحويل الردّ ${r.subOrderNumber}`, `Refund transfer reference ${r.subOrderNumber}`)}
+                          {...invalidProps(`refund-ref-${r.id}`, fe.of(`refund:${r.id}`))}
                         />
                         <button
                           type="button"
@@ -405,6 +426,7 @@ export default function AdminTransfersPage() {
                         >
                           {t('حوّلته — سجّل', 'Transferred — record')}
                         </button>
+                        <FieldError id={`refund-ref-${r.id}`} message={fe.of(`refund:${r.id}`)} />
                       </div>
                     </td>
                   </tr>
@@ -421,7 +443,7 @@ export default function AdminTransfersPage() {
           <Loading error={confirmed.error} forbidden={confirmed.forbidden} onRetry={confirmed.reload} />
         ) : confirmed.items.length === 0 ? (
           searching ? (
-            <Empty icon="search" title={t('لا تحويل مؤكَّد بهذا البحث', 'No confirmed transfer matches this search')} actions={clear} />
+            <Empty suggest={<DidYouMean names={confirmed.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا تحويل مؤكَّد بهذا البحث', 'No confirmed transfer matches this search')} actions={clear} />
           ) : (
             <Empty icon="check-circle" title={t('لم يُؤكَّد تحويل بعد', 'No transfer confirmed yet')}>
               {t('التحويلات المؤكَّدة تظهر هنا بمرجعها ومن أكّدها، الأحدث أولاً.', 'Confirmed transfers appear here with their reference and who confirmed them, newest first.')}

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { api, mediaUrl } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { Alert, PageHead, Spinner, TextArea } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useOnboarding, type Onboarding } from '@/lib/vendor';
@@ -13,6 +14,8 @@ const MAX = 2000;
 /** حدود الخادم نفسها (vendors/infrastructure/store-images) — تُفحص هنا قبل القصّ لا بدلاً منه */
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const TEXT_KEYS = ['descriptionAr', 'descriptionEn', 'shippingPolicyAr', 'returnPolicyAr', 'shippingPolicyEn', 'returnPolicyEn'] as const;
+type TextKey = (typeof TEXT_KEYS)[number];
 
 /**
  * VD-05 — ملف المتجر.
@@ -39,6 +42,8 @@ export default function StorePage() {
   const [cropping, setCropping] = useState<{ kind: CropKind; file: File } | null>(null);
   const [imageBusy, setImageBusy] = useState<CropKind | null>(null);
   const [imageError, setImageError] = useState<{ kind: CropKind; message: string } | null>(null);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<TextKey>();
 
   /**
    * النموذج يُشتقّ من المحفوظ بلا تأثير ينسخه: النسخ داخل تأثير يعني تصييراً
@@ -75,11 +80,13 @@ export default function StorePage() {
     event.preventDefault();
     setBusy(true);
     setFailure(null);
+    fe.reset();
     try {
       set(await api<Onboarding>('/vendor/onboarding/profile', { method: 'PATCH', body: values }));
       setSaved(true);
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : t('تعذّر حفظ ملف المتجر.', "Couldn't save the shop profile."));
+      setFailure(fe.fromApi(err, TEXT_KEYS, t('تعذّر حفظ ملف المتجر.', "Couldn't save the shop profile.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -197,8 +204,12 @@ export default function StorePage() {
                 hint={`${values.descriptionAr.length} / ${MAX}`}
                 maxLength={MAX}
                 rows={3}
+                error={fe.of('descriptionAr')}
                 value={values.descriptionAr}
-                onChange={(e) => setForm({ ...values, descriptionAr: e.target.value })}
+                onChange={(e) => {
+                  fe.clear('descriptionAr');
+                  setForm({ ...values, descriptionAr: e.target.value });
+                }}
               />
             </div>
 
@@ -208,8 +219,12 @@ export default function StorePage() {
               dir="ltr"
               maxLength={MAX}
               rows={2}
+              error={fe.of('descriptionEn')}
               value={values.descriptionEn}
-              onChange={(e) => setForm({ ...values, descriptionEn: e.target.value })}
+              onChange={(e) => {
+                fe.clear('descriptionEn');
+                setForm({ ...values, descriptionEn: e.target.value });
+              }}
             />
 
             <div className="grid-2">
@@ -217,15 +232,23 @@ export default function StorePage() {
                 label={t('سياسة الشحن', 'Shipping policy')}
                 maxLength={MAX}
                 rows={2}
+                error={fe.of('shippingPolicyAr')}
                 value={values.shippingPolicyAr}
-                onChange={(e) => setForm({ ...values, shippingPolicyAr: e.target.value })}
+                onChange={(e) => {
+                  fe.clear('shippingPolicyAr');
+                  setForm({ ...values, shippingPolicyAr: e.target.value });
+                }}
               />
               <TextArea
                 label={t('سياسة الإرجاع', 'Return policy')}
                 maxLength={MAX}
                 rows={2}
+                error={fe.of('returnPolicyAr')}
                 value={values.returnPolicyAr}
-                onChange={(e) => setForm({ ...values, returnPolicyAr: e.target.value })}
+                onChange={(e) => {
+                  fe.clear('returnPolicyAr');
+                  setForm({ ...values, returnPolicyAr: e.target.value });
+                }}
               />
             </div>
             {/* نسختا السياستين بالإنجليزية — يراهما زائر الموقع بالإنجليزية، وبلاهما العربي (27 نوفمبر 2026) */}
@@ -237,8 +260,12 @@ export default function StorePage() {
                 lang="en"
                 maxLength={MAX}
                 rows={2}
+                error={fe.of('shippingPolicyEn')}
                 value={values.shippingPolicyEn}
-                onChange={(e) => setForm({ ...values, shippingPolicyEn: e.target.value })}
+                onChange={(e) => {
+                  fe.clear('shippingPolicyEn');
+                  setForm({ ...values, shippingPolicyEn: e.target.value });
+                }}
               />
               <TextArea
                 label={t('سياسة الإرجاع بالإنجليزية', 'Return policy in English')}
@@ -247,8 +274,12 @@ export default function StorePage() {
                 lang="en"
                 maxLength={MAX}
                 rows={2}
+                error={fe.of('returnPolicyEn')}
                 value={values.returnPolicyEn}
-                onChange={(e) => setForm({ ...values, returnPolicyEn: e.target.value })}
+                onChange={(e) => {
+                  fe.clear('returnPolicyEn');
+                  setForm({ ...values, returnPolicyEn: e.target.value });
+                }}
               />
             </div>
             <p className="card__hint">
@@ -380,7 +411,7 @@ function BrandField({
           {kind === 'logo' ? '1:1' : '16:5'}
         </span>
       </span>
-      <div className="vo-brand__box" data-filled={url ? true : undefined}>
+      <div className={`vo-brand__box${error ? ' field-invalid' : ''}`} data-filled={url ? true : undefined}>
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={kind === 'logo' ? t('شعار المتجر', 'Shop logo') : t('غلاف المتجر', 'Shop cover')} />
@@ -396,6 +427,8 @@ function BrandField({
           accept={IMAGE_TYPES.join(',')}
           className="visually-hidden"
           aria-labelledby={`${id}-label`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           disabled={busy}
           onChange={(e) => {
             onPick(e.target.files?.[0]);
@@ -420,7 +453,7 @@ function BrandField({
         ) : null}
       </div>
       {error ? (
-        <p className="vo-brand__error" role="alert">
+        <p className="vo-brand__error" id={`${id}-error`} role="alert">
           {error}
         </p>
       ) : null}

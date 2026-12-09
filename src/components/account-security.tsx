@@ -8,6 +8,7 @@ import { TwoFactorCard } from '@/components/two-factor-card';
 import { Alert, TextInput } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
+import { useFieldErrors } from '@/lib/field-errors';
 import type { Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { MIN_PASSWORD, NewPasswordField } from '@/app/reset/new-password-field';
@@ -98,6 +99,8 @@ export function SecurityPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // «الحالية غير صحيحة» تحت الحالية، و«مختلفة عن الحالية» تحت الجديدة (1 ديسمبر 2026)
+  const fe = useFieldErrors<'currentPassword' | 'newPassword'>();
   const ready = current.length > 0 && next.length >= MIN_PASSWORD;
 
   async function change(event: React.FormEvent): Promise<void> {
@@ -116,6 +119,7 @@ export function SecurityPanel({
       );
       setCurrent('');
       setNext('');
+      fe.reset();
       setDone(
         r.currentKept
           ? r.revokedSessions > 0
@@ -130,7 +134,8 @@ export function SecurityPanel({
             ),
       );
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['currentPassword', 'newPassword'], t('تعذّر تحديث كلمة المرور.', "Couldn't update the password.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -149,9 +154,21 @@ export function SecurityPanel({
           dir="ltr"
           required
           value={current}
-          onChange={(e) => setCurrent(e.target.value)}
+          error={fe.of('currentPassword')}
+          onChange={(e) => {
+            fe.clear('currentPassword');
+            setCurrent(e.target.value);
+          }}
         />
-        <NewPasswordField label={t('كلمة المرور الجديدة', 'New password')} value={next} onChange={setNext} />
+        <NewPasswordField
+          label={t('كلمة المرور الجديدة', 'New password')}
+          value={next}
+          error={fe.of('newPassword')}
+          onChange={(v) => {
+            fe.clear('newPassword');
+            setNext(v);
+          }}
+        />
         <button type="submit" className="btn btn--primary id-fit" disabled={busy || !ready}>
           {busy ? t('جارٍ التحديث…', 'Updating…') : t('حدّث كلمة المرور', 'Update password')}
         </button>

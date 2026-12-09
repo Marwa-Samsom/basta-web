@@ -8,7 +8,9 @@ import { DateField } from '@/components/date-field';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { api, mediaUrl } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
+import { nameIn } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useOnboarding } from '@/lib/vendor';
 
@@ -19,6 +21,8 @@ interface StorePopup {
   id: string;
   titleAr: string;
   bodyAr: string | null;
+  titleEn: string | null;
+  bodyEn: string | null;
   imageKey: string | null;
   imageUrl: string | null;
   thumbUrl: string | null;
@@ -37,7 +41,7 @@ interface StorePopup {
 }
 
 interface Options {
-  products: { id: string; nameAr: string; slug: string }[];
+  products: { id: string; nameAr: string; nameEn: string | null; slug: string }[];
   categories: { id: string; nameAr: string; nameEn: string | null }[];
   coupons: { id: string; code: string; endsAt: string | null }[];
 }
@@ -56,7 +60,7 @@ const CTA: Record<Exclude<CtaKind, ''>, { label: string; en: string }> = {
   coupon: { label: 'يعرض رمز كوبون من كوبوناتك', en: 'Shows one of your coupon codes' },
 };
 
-const EMPTY = { titleAr: '', bodyAr: '', imageKey: '', imageUrl: '', ctaKind: '' as CtaKind, ctaLabel: '', productId: '', vendorCategoryId: '', couponId: '', startsAt: '', endsAt: '' };
+const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaKind: '' as CtaKind, ctaLabel: '', productId: '', vendorCategoryId: '', couponId: '', startsAt: '', endsAt: '' };
 
 const toLocalField = (iso: string | null) => {
   if (!iso) return '';
@@ -65,11 +69,27 @@ const toLocalField = (iso: string | null) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+/** موعد بعد أسبوع من بداية بصيغة الخانة — كخانتي رمز خصم العمولة (5 ديسمبر 2026) */
+const weekAfter = (start: string): string => {
+  const s = new Date(start);
+  return toLocalField(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7, s.getHours(), s.getMinutes()).toISOString());
+};
+/** نافذة جديدة: «تبدأ» الآن على رأس الساعة و«تنتهي» بعد أسبوع منها */
+const freshPopup = (): typeof EMPTY => {
+  const n = new Date();
+  const startsAt = toLocalField(new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), 0).toISOString());
+  return { ...EMPTY, startsAt, endsAt: weekAfter(startsAt) };
+};
+
 /**
  * «نافذة إعلانية» — 21 نوفمبر 2026. نافذة تظهر لزوّار صفحة متجره وحدها بعد ثانيتين، مرة في الأسبوع
  * لكل زائر. زرّها يفتح منتجاً أو فئة من متجره، أو يعرض رمز كوبون من كوبوناته. نافذة فعّالة واحدة
  * في الوقت نفسه؛ والإدارة توقف أيّاً منها. القائمة صفحات من الخادم بـ«المزيد».
  */
+/** خانات النموذج بأسماء حقول الخادم نفسها */
+const POPUP_KEYS = ['titleAr', 'bodyAr', 'titleEn', 'bodyEn', 'imageKey', 'ctaKind', 'ctaLabel', 'productId', 'vendorCategoryId', 'couponId', 'startsAt', 'endsAt'] as const;
+type PopupKey = (typeof POPUP_KEYS)[number];
+
 export default function VendorPopupPage() {
   const t = useT();
   const locale = useLocale();
@@ -79,23 +99,47 @@ export default function VendorPopupPage() {
   const list = useAdminList<StorePopup>('/vendor/popups', (p) => p.id);
   const [form, setForm] = useState<{ id: string | null; v: typeof EMPTY } | null>(null);
   const [term, setTerm] = useState('');
+  /** غيّر التاجر «تنتهي» بيده — فلا تلحق «تبدأ» بعدها */
+  const [endTouched, setEndTouched] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<PopupKey>();
+  /** خصائص الخطأ على الخانة الخام، وسببه تحتها */
+  const invalid = (k: PopupKey) => ({ 'aria-invalid': fe.of(k) ? true : undefined, 'aria-describedby': fe.of(k) ? `vpp-${k}-error` : undefined });
+  const errorOf = (k: PopupKey) =>
+    fe.of(k) ? (
+      <p className="field__error" id={`vpp-${k}-error`} role="alert">
+        {fe.of(k)}
+      </p>
+    ) : null;
   const options = useAdminData<Options>(form ? `/vendor/popups/options${term.trim() ? `?q=${encodeURIComponent(term.trim())}` : ''}` : null);
   const suspended = shop?.status === 'suspended' || shop?.status === 'banned';
   const active = list.items.find((p) => p.isActive && (p.status === 'live' || p.status === 'scheduled'));
 
   const upload = (file: File) =>
     void act.run(async () => {
-      const r = await api<{ imageKey: string; imageUrl: string }>('/vendor/popups/image', { method: 'POST', file });
+      fe.clear('imageKey');
+      let r: { imageKey: string; imageUrl: string };
+      try {
+        r = await api<{ imageKey: string; imageUrl: string }>('/vendor/popups/image', { method: 'POST', file });
+      } catch (err) {
+        // رفض الصورة (صيغتها، أبعادها) سببه تحت خانتها لا في الشريط — رسالة فارغة = لا شريط ولا «رُفعت»
+        fe.set('imageKey', err instanceof Error && err.message ? err.message : t('تعذّر رفع الصورة.', "Couldn't upload the image."));
+        fe.focusFirst();
+        throw new Error('');
+      }
       setForm((f) => (f ? { ...f, v: { ...f.v, imageKey: r.imageKey, imageUrl: r.imageUrl } } : f));
     }, t('رُفعت الصورة.', 'Image uploaded.'));
 
   const edit = (p: StorePopup) => {
     setTerm('');
+    fe.reset();
     setForm({
       id: p.id,
       v: {
         titleAr: p.titleAr,
         bodyAr: p.bodyAr ?? '',
+        titleEn: p.titleEn ?? '',
+        bodyEn: p.bodyEn ?? '',
         imageKey: p.imageKey ?? '',
         imageUrl: p.imageUrl ?? '',
         ctaKind: p.ctaKind ?? '',
@@ -112,6 +156,8 @@ export default function VendorPopupPage() {
   const bodyOf = (v: typeof EMPTY, isActive?: boolean) => ({
     titleAr: v.titleAr.trim(),
     bodyAr: v.bodyAr.trim() || null,
+    titleEn: v.titleEn.trim() || null,
+    bodyEn: v.bodyEn.trim() || null,
     imageKey: v.imageKey || null,
     ctaKind: v.ctaKind || null,
     ctaLabel: v.ctaKind ? v.ctaLabel.trim() || null : null,
@@ -126,8 +172,16 @@ export default function VendorPopupPage() {
   const save = () => {
     if (!form) return;
     void act.run(async () => {
-      if (form.id) await api(`/vendor/popups/${form.id}`, { method: 'PUT', body: bodyOf(form.v) });
-      else await api('/vendor/popups', { method: 'POST', body: bodyOf(form.v) });
+      fe.reset();
+      try {
+        if (form.id) await api(`/vendor/popups/${form.id}`, { method: 'PUT', body: bodyOf(form.v) });
+        else await api('/vendor/popups', { method: 'POST', body: bodyOf(form.v) });
+      } catch (err) {
+        // ما يخصّ خانة يظهر تحتها؛ والباقي للشريط. رسالة فارغة = كل شيء على خانته فلا شريط ولا «حُفظت»
+        const banner = fe.fromApi(err, POPUP_KEYS, t('تعذّر حفظ النافذة.', "Couldn't save the popup."));
+        fe.focusFirst();
+        throw new Error(banner ?? '');
+      }
       setForm(null);
       list.reload();
     }, form.id ? t('حُفظت النافذة.', 'Popup saved.') : t('أُنشئت النافذة — تظهر لزوّار صفحة متجرك بموعدها.', 'Popup created — it shows to your shop page visitors on schedule.'));
@@ -135,7 +189,7 @@ export default function VendorPopupPage() {
 
   const stop = async (p: StorePopup) => {
     const sure = await ask({
-      title: t(`توقف «${p.titleAr}»؟`, `Stop “${p.titleAr}”?`),
+      title: t(`توقف «${p.titleAr}»؟`, `Stop “${p.titleEn || p.titleAr}”?`),
       body: t('تختفي عن زوّار صفحة متجرك فوراً. تستطيع تفعيلها بعدها ما لم تنتهِ.', 'It disappears from your shop page visitors at once. You can reactivate it while it hasn’t ended.'),
       confirmLabel: t('أوقف النافذة', 'Stop the popup'),
       danger: true,
@@ -156,6 +210,8 @@ export default function VendorPopupPage() {
             ...EMPTY,
             titleAr: p.titleAr,
             bodyAr: p.bodyAr ?? '',
+            titleEn: p.titleEn ?? '',
+            bodyEn: p.bodyEn ?? '',
             imageKey: p.imageKey ?? '',
             ctaKind: p.ctaKind ?? '',
             ctaLabel: p.ctaLabel ?? '',
@@ -188,7 +244,7 @@ export default function VendorPopupPage() {
             className="btn btn--primary btn--sm"
             aria-expanded={!!form && !form.id}
             disabled={suspended}
-            onClick={() => (form && !form.id ? setForm(null) : (setTerm(''), setForm({ id: null, v: EMPTY })))}
+            onClick={() => (form && !form.id ? setForm(null) : (setTerm(''), fe.reset(), setEndTouched(false), setForm({ id: null, v: freshPopup() })))}
           >
             <Icon name="plus" size={15} />
             {t('نافذة جديدة', 'New popup')}
@@ -214,33 +270,105 @@ export default function VendorPopupPage() {
         <section className="card" aria-label={form.id ? t('تعديل النافذة', 'Edit popup') : t('نافذة جديدة', 'New popup')}>
           <h2 className="vm-card-title">{form.id ? t('تعديل النافذة', 'Edit popup') : t('نافذة جديدة', 'New popup')}</h2>
           {!form.id && active ? (
-            <Alert tone="warning">{t(`«${active.titleAr}» فعّالة الآن — أوقفها أولاً، فلمتجرك نافذة فعّالة واحدة.`, `“${active.titleAr}” is active now — stop it first; your shop has one active popup.`)}</Alert>
+            <Alert tone="warning">{t(`«${active.titleAr}» فعّالة الآن — أوقفها أولاً، فلمتجرك نافذة فعّالة واحدة.`, `“${active.titleEn || active.titleAr}” is active now — stop it first; your shop has one active popup.`)}</Alert>
           ) : null}
           <div className="vcp-form">
             <label className="field">
               <span className="field__label">{t('العنوان', 'Title')}</span>
-              <ClearableInput className="field__control" maxLength={80} value={v.titleAr} onChange={(e) => setForm({ ...form, v: { ...v, titleAr: e.target.value } })} />
+              <ClearableInput
+                className="field__control"
+                maxLength={80}
+                value={v.titleAr}
+                {...invalid('titleAr')}
+                onChange={(e) => {
+                  fe.clear('titleAr');
+                  setForm({ ...form, v: { ...v, titleAr: e.target.value } });
+                }}
+              />
+              {errorOf('titleAr')}
             </label>
             <label className="field">
               <span className="field__label">{t('النصّ (اختياري)', 'Text (optional)')}</span>
-              <textarea className="field__control" rows={3} maxLength={500} value={v.bodyAr} onChange={(e) => setForm({ ...form, v: { ...v, bodyAr: e.target.value } })} />
+              <textarea
+                className="field__control"
+                rows={3}
+                maxLength={500}
+                value={v.bodyAr}
+                {...invalid('bodyAr')}
+                onChange={(e) => {
+                  fe.clear('bodyAr');
+                  setForm({ ...form, v: { ...v, bodyAr: e.target.value } });
+                }}
+              />
+              {errorOf('bodyAr')}
+            </label>
+            <label className="field">
+              <span className="field__label">
+                {t('العنوان بالإنجليزية', 'Title in English')}
+                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+              </span>
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={80}
+                value={v.titleEn}
+                {...invalid('titleEn')}
+                onChange={(e) => {
+                  fe.clear('titleEn');
+                  setForm({ ...form, v: { ...v, titleEn: e.target.value } });
+                }}
+              />
+              {errorOf('titleEn')}
+            </label>
+            <label className="field">
+              <span className="field__label">
+                {t('النصّ بالإنجليزية', 'Text in English')}
+                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+              </span>
+              <textarea
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                rows={3}
+                maxLength={500}
+                value={v.bodyEn}
+                {...invalid('bodyEn')}
+                onChange={(e) => {
+                  fe.clear('bodyEn');
+                  setForm({ ...form, v: { ...v, bodyEn: e.target.value } });
+                }}
+              />
+              {errorOf('bodyEn')}
             </label>
             <label className="field">
               <span className="field__label">{t('صورة (اختيارية، 400×200 بكسل على الأقل)', 'Image (optional, at least 400×200 pixels)')}</span>
-              <input type="file" accept="image/*" className="field__control" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input type="file" accept="image/*" className="field__control" {...invalid('imageKey')} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              {errorOf('imageKey')}
             </label>
             {v.imageUrl ? (
               <div className="field">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={mediaUrl(v.imageUrl) ?? ''} alt={t('معاينة الصورة', 'Image preview')} className="vpp-preview" />
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setForm({ ...form, v: { ...v, imageKey: '', imageUrl: '' } })}>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => {
+                    fe.clear('imageKey');
+                    setForm({ ...form, v: { ...v, imageKey: '', imageUrl: '' } });
+                  }}>
                   {t('أزل الصورة', 'Remove image')}
                 </button>
               </div>
             ) : null}
             <label className="field">
               <span className="field__label">{t('الزرّ', 'Button')}</span>
-              <select className="field__control" value={v.ctaKind} onChange={(e) => setForm({ ...form, v: { ...v, ctaKind: e.target.value as CtaKind } })}>
+              <select
+                className="field__control"
+                value={v.ctaKind}
+                {...invalid('ctaKind')}
+                onChange={(e) => {
+                  fe.clear('ctaKind');
+                  setForm({ ...form, v: { ...v, ctaKind: e.target.value as CtaKind } });
+                }}
+              >
                 <option value="">{t('بلا زرّ', 'No button')}</option>
                 {(Object.keys(CTA) as Exclude<CtaKind, ''>[]).map((k) => (
                   <option key={k} value={k}>
@@ -248,6 +376,7 @@ export default function VendorPopupPage() {
                   </option>
                 ))}
               </select>
+              {errorOf('ctaKind')}
             </label>
             {v.ctaKind === 'product' ? (
               <div className="field">
@@ -262,20 +391,37 @@ export default function VendorPopupPage() {
                   value={term}
                   onChange={(e) => setTerm(e.target.value)}
                 />
-                <select className="field__control" aria-labelledby="popup-product" value={v.productId} onChange={(e) => setForm({ ...form, v: { ...v, productId: e.target.value } })}>
+                <select
+                  className="field__control" aria-labelledby="popup-product"
+                  value={v.productId}
+                  {...invalid('productId')}
+                  onChange={(e) => {
+                    fe.clear('productId');
+                    setForm({ ...form, v: { ...v, productId: e.target.value } });
+                  }}
+                >
                   <option value="">{t('اختر منتجاً', 'Choose a product')}</option>
                   {(opts?.products ?? []).map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.nameAr}
+                      {nameIn(locale, p)}
                     </option>
                   ))}
                 </select>
+                {errorOf('productId')}
               </div>
             ) : null}
             {v.ctaKind === 'category' ? (
               <label className="field">
                 <span className="field__label">{t('الفئة', 'Category')}</span>
-                <select className="field__control" value={v.vendorCategoryId} onChange={(e) => setForm({ ...form, v: { ...v, vendorCategoryId: e.target.value } })}>
+                <select
+                  className="field__control"
+                  value={v.vendorCategoryId}
+                  {...invalid('vendorCategoryId')}
+                  onChange={(e) => {
+                    fe.clear('vendorCategoryId');
+                    setForm({ ...form, v: { ...v, vendorCategoryId: e.target.value } });
+                  }}
+                >
                   <option value="">{t('اختر فئة', 'Choose a category')}</option>
                   {(opts?.categories ?? []).map((c) => (
                     <option key={c.id} value={c.id}>
@@ -283,12 +429,21 @@ export default function VendorPopupPage() {
                     </option>
                   ))}
                 </select>
+                {errorOf('vendorCategoryId')}
               </label>
             ) : null}
             {v.ctaKind === 'coupon' ? (
               <label className="field">
                 <span className="field__label">{t('الكوبون', 'Coupon')}</span>
-                <select className="field__control num" value={v.couponId} onChange={(e) => setForm({ ...form, v: { ...v, couponId: e.target.value } })}>
+                <select
+                  className="field__control num"
+                  value={v.couponId}
+                  {...invalid('couponId')}
+                  onChange={(e) => {
+                    fe.clear('couponId');
+                    setForm({ ...form, v: { ...v, couponId: e.target.value } });
+                  }}
+                >
                   <option value="">{t('اختر كوبوناً', 'Choose a coupon')}</option>
                   {(opts?.coupons ?? []).map((c) => (
                     <option key={c.id} value={c.id}>
@@ -296,6 +451,7 @@ export default function VendorPopupPage() {
                     </option>
                   ))}
                 </select>
+                {errorOf('couponId')}
               </label>
             ) : null}
             {v.ctaKind ? (
@@ -306,29 +462,67 @@ export default function VendorPopupPage() {
                   maxLength={30}
                   placeholder={v.ctaKind === 'coupon' ? t('انسخ الرمز', 'Copy the code') : v.ctaKind === 'product' ? t('شوف المنتج', 'View the product') : t('تصفّح الفئة', 'Browse the category')}
                   value={v.ctaLabel}
-                  onChange={(e) => setForm({ ...form, v: { ...v, ctaLabel: e.target.value } })}
+                  {...invalid('ctaLabel')}
+                  onChange={(e) => {
+                    fe.clear('ctaLabel');
+                    setForm({ ...form, v: { ...v, ctaLabel: e.target.value } });
+                  }}
                 />
+                {errorOf('ctaLabel')}
               </label>
             ) : null}
             <div className="field">
               <span className="field__label">{t('تبدأ', 'Starts')}</span>
-              <DateField withTime label={t('تبدأ', 'Starts')} value={v.startsAt} onChange={(x) => setForm({ ...form, v: { ...v, startsAt: x } })} />
+              <DateField
+                withTime
+                label={t('تبدأ', 'Starts')}
+                value={v.startsAt}
+                invalid={Boolean(fe.of('startsAt'))}
+                describedBy="vpp-startsAt-error"
+                onChange={(x) => {
+                  fe.clear('startsAt');
+                  // «تنتهي» تلحق «تبدأ» بأسبوع في النافذة الجديدة ما لم يغيّرها التاجر بيده
+                  setForm({ ...form, v: { ...v, startsAt: x, ...(!form.id && !endTouched && x ? { endsAt: weekAfter(x) } : {}) } });
+                }}
+              />
+              {errorOf('startsAt')}
             </div>
             <div className="field">
               <span className="field__label">{t('تنتهي', 'Ends')}</span>
-              <DateField withTime label={t('تنتهي', 'Ends')} value={v.endsAt} onChange={(x) => setForm({ ...form, v: { ...v, endsAt: x } })} />
+              <DateField
+                withTime
+                label={t('تنتهي', 'Ends')}
+                value={v.endsAt}
+                invalid={backwards || Boolean(fe.of('endsAt'))}
+                describedBy="vpp-endsAt-error"
+                onChange={(x) => {
+                  fe.clear('endsAt');
+                  setEndTouched(true);
+                  setForm({ ...form, v: { ...v, endsAt: x } });
+                }}
+              />
+              {/* فحص الواجهة أثناء الاختيار تحت خانة النهاية نفسها، ثم خطأ الخادم */}
+              {backwards ? (
+                <p className="field__error" id="vpp-endsAt-error" role="alert">
+                  {t('نهاية النافذة بعد بدايتها.', 'The popup must end after it starts.')}
+                </p>
+              ) : (
+                errorOf('endsAt')
+              )}
             </div>
           </div>
-          {backwards ? (
-            <p className="field__error" role="alert">
-              {t('نهاية النافذة بعد بدايتها.', 'The popup must end after it starts.')}
-            </p>
-          ) : null}
           <div className="vcp-actions">
             <button type="button" className="btn btn--primary" disabled={act.busy || !valid} onClick={save}>
               {form.id ? t('احفظ التعديل', 'Save changes') : t('أنشئ النافذة', 'Create popup')}
             </button>
-            <button type="button" className="btn btn--ghost" onClick={() => setForm(null)}>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => {
+                setForm(null);
+                fe.reset();
+              }}
+            >
               {t('إلغاء', 'Cancel')}
             </button>
           </div>
@@ -360,7 +554,7 @@ export default function VendorPopupPage() {
               <tbody>
                 {list.items.map((p) => (
                   <tr key={p.id}>
-                    <td>{p.titleAr}</td>
+                    <td>{locale === 'en' && p.titleEn ? p.titleEn : p.titleAr}</td>
                     <td data-label={t('المدة', 'Period')} className="vcp-muted">
                       {p.startsAt ? when(p.startsAt, locale) : '—'} — {p.endsAt ? when(p.endsAt, locale) : '—'}
                     </td>

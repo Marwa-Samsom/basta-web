@@ -1,19 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PromoPopup } from './promo-popup';
 import { api } from '@/lib/api';
+import { useReturnTick } from '@/lib/fresh';
 import { POPUP_DELAY_MS, type PopupView } from '@/lib/popups';
 
 /**
  * نافذة لوحة المتجر — إعلان الإدارة أولاً، وإلا دعوة حملة (الخادم يختار واحدة أو لا شيء). تظهر
  * بعد ثانيتين من فتح اللوحة، ومرة لكل متجر: بعد الإغلاق أو الضغط لا تعود (يحفظها الخادم).
- * اللوحة تبقى مركّبة بين صفحاتها، فالسؤال مرة لكل فتح للوحة — نافذة واحدة على الأكثر.
+ * اللوحة تبقى مركّبة بين صفحاتها، فالسؤال عند فتحها ومع كل رجوع إلى التبويب — دعوة أو إعلان نُشر
+ * واللوحة مفتوحة يظهر بلا F5 (1 ديسمبر). نافذة واحدة على الأكثر في المرة.
  */
 export function VendorPopupHost() {
   const [popup, setPopup] = useState<PopupView | null>(null);
+  const showing = useRef(false);
+  const tick = useReturnTick();
 
   useEffect(() => {
+    if (showing.current) return;
     let alive = true;
     let timer: number | undefined;
     void api<{ popup: PopupView | null }>('/vendor/popups/current')
@@ -22,6 +27,7 @@ export function VendorPopupHost() {
         const p = r.popup;
         timer = window.setTimeout(() => {
           if (!alive) return;
+          showing.current = true;
           setPopup(p);
           void api(`/vendor/popups/${p.id}/seen`, { method: 'POST' }).catch(() => undefined);
         }, POPUP_DELAY_MS);
@@ -31,7 +37,7 @@ export function VendorPopupHost() {
       alive = false;
       if (timer) window.clearTimeout(timer);
     };
-  }, []);
+  }, [tick]);
 
   if (!popup) return null;
   return (
@@ -39,6 +45,7 @@ export function VendorPopupHost() {
       key={popup.id}
       popup={popup}
       onClose={(clicked) => {
+        showing.current = false;
         setPopup(null);
         void api(`/vendor/popups/${popup.id}/close`, { method: 'POST', body: { clicked } }).catch(() => undefined);
       }}

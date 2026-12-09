@@ -110,6 +110,8 @@ export interface Page<T> {
   page: number;
   pageSize: number;
   total: number;
+  /** «هل تقصد…؟» حين يرجع البحث بلا نتيجة (1 ديسمبر 2026) */
+  didYouMean?: string[];
 }
 
 export interface LowStockRow {

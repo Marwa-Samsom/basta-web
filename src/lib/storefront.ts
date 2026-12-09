@@ -303,6 +303,8 @@ export function getShops(opts: { q?: string | undefined; page?: number | undefin
   total: number;
   /** «متاجر قريبة من بحثك» حين لا يطابق اسمٌ البحث كاملاً (DISC-075) */
   suggestions?: ShopCard[];
+  /** «هل تقصد…؟» — أقرب أسماء متاجر حين لا نتيجة (1 ديسمبر 2026) */
+  didYouMean?: string[];
 }> {
   const query = new URLSearchParams();
   if (opts.q?.trim()) query.set('q', opts.q.trim());

@@ -130,9 +130,10 @@
 
 .vx-editor { display: grid; gap: 14px; min-width: 0; }
 
-/* الخانات من أعلاها لا من أسفلها: تسمية تلتفّ سطرين (Governorate / region · optional) كانت تعلو جاراتها؛ والتسميات بسطر واحد */
+/* الخانات من أسفلها: تسمية تلتفّ سطرين (Governorate / region · optional) تعلو وحدها والخانات على خطّ واحد —
+   كانت بسطر واحد تُقصّ «…» بالإنجليزية (3 ديسمبر 2026) */
 .vx-cover-add { display: grid; grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-.vx-cover-add .field__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vx-cover-add .field__label { overflow-wrap: anywhere; }
 .vx-cover-add .field { gap: 6px; }
 
 .vx-chip-x {
@@ -376,4 +377,17 @@
   .vx-top__row { grid-template-columns: 22px minmax(0, 1fr) 52px 96px; gap: 8px; padding-inline: 12px; }
   .vx-chart { gap: 3px; }
   .vx-bar__label { font-size: var(--text-2xs); }
+}
+
+/* الجوال (3 ديسمبر 2026) — M3 تقارير المتجر: الرسم والبطاقات داخل الشاشة، و M6 تاريخ الإشعار داخل بطاقته */
+@media (max-width: 640px) {
+  .vx-currency > * { min-width: 0; }
+  .vx-chart { min-width: 0; overflow: hidden; }
+  .vx-bar__label { overflow: hidden; max-inline-size: 100%; }
+  /* عمود بلا تاريخ بين كل تاريخين — 10 تواريخ في 340 بكسل كانت فوق بعضها */
+  .vx-chart .vx-bar:nth-child(even) .vx-bar__label { visibility: hidden; }
+  .vx-kpis .stat__value { font-size: var(--text-lg); overflow-wrap: anywhere; }
+  .vx-note__row { flex-wrap: wrap; }
+  .vx-note__meta { flex: 0 1 auto; min-width: 0; }
+  .vx-note__time { white-space: normal; }
 }

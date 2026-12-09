@@ -4,12 +4,15 @@ import '@/styles/screens/messages.css';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Icon } from '@/components/icons';
+import { LtrCodes } from '@/components/ltr-codes';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
 import { useAdminList } from '@/lib/admin';
+import { useFieldErrors } from '@/lib/field-errors';
 import { formatDate, nameIn, pick, type Bilingual, type Locale } from '@/lib/i18n';
 
 type Side = 'customer' | 'vendor';
@@ -272,7 +275,11 @@ export function MessagesInbox({ audience }: { audience: Audience }) {
             </div>
           ) : null}
           {shown.length === 0 ? (
-            <p className="ms-list__none">{t(`لا محادثة تطابق «${filter.trim()}».`, `No conversation matches “${filter.trim()}”.`)}</p>
+            <>
+              <p className="ms-list__none">{t(`لا محادثة تطابق «${filter.trim()}».`, `No conversation matches “${filter.trim()}”.`)}</p>
+              {/* «هل تقصد…؟» من محادثات صاحب الصندوق وحده (1 ديسمبر 2026) */}
+              <DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setFilter} />
+            </>
           ) : null}
           <ul className="ms-list__items">
             {shown.map((r) => {
@@ -326,7 +333,9 @@ export function MessagesInbox({ audience }: { audience: Audience }) {
                             {listTime(r.lastMessageAt, locale)}
                           </time>
                         </span>
-                        <span className="ms-row__about">{r.context.label}</span>
+                        <span className="ms-row__about">
+                          <LtrCodes text={r.context.label} />
+                        </span>
                         <span className="ms-row__preview">{r.lastPreview}</span>
                       </>
                     )}
@@ -384,6 +393,8 @@ function ThreadPane({
   const draftId = useId();
   const countId = useId();
   const titleId = useId();
+  // نصّ الرسالة الفارغ أو المرفوض تحت خانته بإطار أحمر؛ والشريط لما سواه (1 ديسمبر 2026)
+  const fe = useFieldErrors<'body'>();
 
   const returned = useReturnTick();
   useEffect(() => {
@@ -410,7 +421,8 @@ function ThreadPane({
   async function send(): Promise<void> {
     const body = draft.trim();
     if (!body) {
-      setStatus(t('اكتب رسالة أولاً.', 'Write a message first.'));
+      fe.set('body', t('اكتب رسالة أولاً.', 'Write a message first.'));
+      fe.focusFirst();
       return;
     }
     setBusy(true);
@@ -419,6 +431,7 @@ function ThreadPane({
       const m = await api<Message>(`${base}/${id}/messages`, { method: 'POST', body: { body } });
       setThread((cur) => (cur ? { ...cur, messages: [...cur.messages, m] } : cur));
       setDraft('');
+      fe.reset();
       onSent(id, m);
       setStatus(
         audience === 'customer'
@@ -426,7 +439,8 @@ function ThreadPane({
           : t('أُرسل ردّك إلى المشتري.', 'Your reply was sent to the buyer.'),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('تعذّر إرسال الرسالة.', "Couldn't send the message."));
+      setError(fe.fromApi(e, ['body'], t('تعذّر إرسال الرسالة.', "Couldn't send the message.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -482,7 +496,9 @@ function ThreadPane({
               <h2 id={titleId} className="ms-thread__shop">
                 {nameIn(locale, thread.shop)}
               </h2>
-              <span className="ms-thread__ctx">{t(`بخصوص ${thread.context.label}`, `About ${thread.context.label}`)}</span>
+              <span className="ms-thread__ctx">
+                <LtrCodes text={t(`بخصوص ${thread.context.label}`, `About ${thread.context.label}`)} />
+              </span>
             </span>
             {href ? (
               <Link href={href} className="btn btn--secondary btn--sm ms-thread__open">
@@ -497,10 +513,12 @@ function ThreadPane({
             </h2>
             {href ? (
               <Link href={href} className="ms-thread__ctx-link">
-                {thread.context.label}
+                <LtrCodes text={thread.context.label} />
               </Link>
             ) : (
-              <span className="ms-thread__ctx">{thread.context.label}</span>
+              <span className="ms-thread__ctx">
+                <LtrCodes text={thread.context.label} />
+              </span>
             )}
           </>
         )}
@@ -535,7 +553,15 @@ function ThreadPane({
               const r = pick(locale, q);
               return (
                 <li key={q.ar}>
-                  <button type="button" className="ms-chip" title={r} onClick={() => setDraft(r)}>
+                  <button
+                    type="button"
+                    className="ms-chip"
+                    title={r}
+                    onClick={() => {
+                      fe.clear('body');
+                      setDraft(r);
+                    }}
+                  >
                     {r}
                   </button>
                 </li>
@@ -554,10 +580,19 @@ function ThreadPane({
           maxLength={MESSAGE_MAX}
           placeholder={audience === 'customer' ? t('اكتب رسالتك للمتجر…', 'Write your message to the shop…') : t('اكتب ردّك…', 'Write your reply…')}
           value={draft}
-          aria-describedby={countId}
-          onChange={(e) => setDraft(e.target.value.slice(0, MESSAGE_MAX))}
+          aria-invalid={fe.has('body') || undefined}
+          aria-describedby={fe.has('body') ? `${draftId}-error ${countId}` : countId}
+          onChange={(e) => {
+            fe.clear('body');
+            setDraft(e.target.value.slice(0, MESSAGE_MAX));
+          }}
           onKeyDown={onKey}
         />
+        {fe.of('body') ? (
+          <p className="field__error" id={`${draftId}-error`} role="alert">
+            {fe.of('body')}
+          </p>
+        ) : null}
         <div className="ms-composer__bar">
           <span id={countId} className="ms-composer__count num" data-near={draft.length > MESSAGE_MAX - 50}>
             {draft.length} / {MESSAGE_MAX}

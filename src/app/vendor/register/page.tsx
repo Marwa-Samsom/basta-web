@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, ApiError, session, subscribeSession, type Tokens } from '@/lib/api';
 import { Alert, ClearableInput, Field, TextInput } from '@/components/ui';
 import { Icon, type IconName } from '@/components/icons';
+import { useFieldErrors } from '@/lib/field-errors';
 import { withNext } from '@/lib/safe-path';
 import { COUNTRIES, type Onboarding } from '@/lib/vendor';
 import { OnboardingFrame, OnboardingHead } from '../onboarding/onboarding-chrome';
@@ -95,6 +96,8 @@ export default function VendorRegisterPage() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<keyof typeof BLANK>();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [existing, setExisting] = useState<Onboarding | null>(null);
   const existingSlug = existing?.slug ?? null;
@@ -190,6 +193,7 @@ export default function VendorRegisterPage() {
     const chosenSlug = slugTouched ? form.slug.trim() : (check?.slug ?? '');
     setBusy(true);
     setError(null);
+    fe.reset();
     try {
       if (existing) {
         await api<Onboarding>('/vendor/onboarding/shop', {
@@ -228,12 +232,13 @@ export default function VendorRegisterPage() {
         return;
       }
       setError(
-        err instanceof Error
-          ? err.message
-          : existing
-            ? t('تعذّر حفظ بيانات المتجر.', "Couldn't save the shop details.")
-            : t('تعذّر تسجيل المتجر.', "Couldn't register the shop."),
+        fe.fromApi(
+          err,
+          ['nameAr', 'nameEn', 'slug', 'country', 'businessType'],
+          existing ? t('تعذّر حفظ بيانات المتجر.', "Couldn't save the shop details.") : t('تعذّر تسجيل المتجر.', "Couldn't register the shop."),
+        ),
       );
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -326,8 +331,12 @@ export default function VendorRegisterPage() {
                 label={t('اسم المتجر بالعربية', 'Shop name in Arabic')}
                 required
                 maxLength={80}
+                error={fe.of('nameAr')}
                 value={form.nameAr}
-                onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))}
+                onChange={(e) => {
+                  fe.clear('nameAr');
+                  setForm((f) => ({ ...f, nameAr: e.target.value }));
+                }}
               />
 
               <TextInput
@@ -339,15 +348,18 @@ export default function VendorRegisterPage() {
                 error={
                   ARABIC_LETTER.test(form.nameEn)
                     ? t('اكتبه بحروف إنجليزية — منه يُولَّد رابط المتجر.', 'Use English letters — the shop link is generated from it.')
-                    : null
+                    : (fe.of('nameEn') ?? null)
                 }
                 value={form.nameEn}
-                onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))}
+                onChange={(e) => {
+                  fe.clear('nameEn');
+                  setForm((f) => ({ ...f, nameEn: e.target.value }));
+                }}
               />
             </div>
 
             <div className="vo-slug-field" data-state={slugState}>
-              <Field label={t('رابط المتجر', 'Shop link')} hint={slugHint} error={slugError}>
+              <Field label={t('رابط المتجر', 'Shop link')} hint={slugHint} error={slugError ?? fe.of('slug')}>
                 {(props) => (
                   <span className="vo-slug" dir="ltr" data-state={slugState}>
                     <span className="vo-slug__prefix" aria-hidden>
@@ -358,6 +370,7 @@ export default function VendorRegisterPage() {
                       {...props}
                       value={slugValue}
                       onChange={(e) => {
+                        fe.clear('slug');
                         setSlugTouched(true);
                         setForm((f) => ({ ...f, slug: e.target.value }));
                       }}
@@ -379,6 +392,7 @@ export default function VendorRegisterPage() {
                 type="button"
                 className="btn btn--secondary btn--sm vo-fit"
                 onClick={() => {
+                  fe.clear('slug');
                   setSlugTouched(true);
                   setForm((f) => ({ ...f, slug: check.suggestion }));
                 }}
@@ -387,13 +401,16 @@ export default function VendorRegisterPage() {
               </button>
             ) : null}
 
-            <Field label={t('البلد', 'Country')}>
+            <Field label={t('البلد', 'Country')} error={fe.of('country')}>
               {(props) => (
                 <select
                   className="field__control"
                   {...props}
                   value={form.country}
-                  onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
+                  onChange={(e) => {
+                    fe.clear('country');
+                    setForm((f) => ({ ...f, country: e.target.value }));
+                  }}
                 >
                   {COUNTRIES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -404,7 +421,11 @@ export default function VendorRegisterPage() {
               )}
             </Field>
 
-            <fieldset className="vo-choices">
+            <fieldset
+              className="vo-choices"
+              aria-invalid={fe.of('businessType') ? true : undefined}
+              aria-describedby={fe.of('businessType') ? 'vr-business-type-error' : undefined}
+            >
               <legend>{t('نوع النشاط', 'Business type')}</legend>
               <div className="vo-choices__grid">
                 {BUSINESS_TYPES.map((b) => (
@@ -415,7 +436,10 @@ export default function VendorRegisterPage() {
                         name="businessType"
                         value={b.value}
                         checked={form.businessType === b.value}
-                        onChange={() => setForm((f) => ({ ...f, businessType: b.value }))}
+                        onChange={() => {
+                          fe.clear('businessType');
+                          setForm((f) => ({ ...f, businessType: b.value }));
+                        }}
                       />
                       {t(b.label, b.labelEn)}
                     </span>
@@ -423,6 +447,11 @@ export default function VendorRegisterPage() {
                   </label>
                 ))}
               </div>
+              {fe.of('businessType') ? (
+                <p className="field__error" id="vr-business-type-error" role="alert">
+                  {fe.of('businessType')}
+                </p>
+              ) : null}
             </fieldset>
 
             <div className="vo-actions">

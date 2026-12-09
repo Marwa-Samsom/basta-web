@@ -10,6 +10,7 @@ import { Alert, PageHead, TextInput } from '@/components/ui';
 import { api, session as tokens } from '@/lib/api';
 import { SecurityPanel, SessionsPanel, type Profile } from '@/components/account-security';
 import { useReturnTick } from '@/lib/fresh';
+import { useFieldErrors } from '@/lib/field-errors';
 
 type Tab = 'profile' | 'security' | 'sessions';
 const TABS: { id: Tab; label: string; en: string }[] = [
@@ -27,6 +28,8 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // الاسم القصير والجوال بغير الصيغة الدولية تحت خانتيهما (1 ديسمبر 2026)
+  const fe = useFieldErrors<'fullName' | 'phone'>();
   const dirty = name.trim() !== profile.fullName || phone.trim() !== (profile.phone ?? '');
   const verified = profile.emailVerifiedAt !== null;
 
@@ -44,8 +47,10 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
       setName(p.fullName);
       setPhone(p.phone ?? '');
       setSaved(true);
+      fe.reset();
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['fullName', 'phone'], t('تعذّر حفظ بياناتك.', "Couldn't save your details.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -55,6 +60,7 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
     setName(profile.fullName);
     setPhone(profile.phone ?? '');
     setError(null);
+    fe.reset();
   }
 
   return (
@@ -70,7 +76,11 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
         autoComplete="name"
         required
         value={name}
-        onChange={(e) => setName(e.target.value)}
+        error={fe.of('fullName')}
+        onChange={(e) => {
+          fe.clear('fullName');
+          setName(e.target.value);
+        }}
       />
 
       <div className="field">
@@ -105,7 +115,11 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
         className="field__control ac-mono"
         placeholder="+962790000000"
         value={phone}
-        onChange={(e) => setPhone(e.target.value)}
+        error={fe.of('phone')}
+        onChange={(e) => {
+          fe.clear('phone');
+          setPhone(e.target.value);
+        }}
       />
 
       <div className="id-actions">

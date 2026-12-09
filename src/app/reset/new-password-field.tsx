@@ -30,11 +30,14 @@ export function NewPasswordField({
   value,
   onChange,
   hint,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   hint?: string;
+  /** سبب رفض الكلمة تحت الخانة بإطار أحمر — يحلّ محلّ التلميح (1 ديسمبر 2026) */
+  error?: string | null | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -43,6 +46,7 @@ export function NewPasswordField({
   return (
     <Field
       label={label}
+      error={error}
       hint={
         hint ??
         t(

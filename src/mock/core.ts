@@ -132,3 +132,7 @@ export function dispatch(req: Omit<MockRequest, 'params'>): Dispatched {
 
 /** للتشخيص: كل الأنماط المسجّلة */
 export const registeredRoutes = (): string[] => routes.map((r) => `${r.method} ${r.pattern}`);
+
+/** خطأ يخصّ خانة بعينها — `details.fields` ليظهر سببه تحت الخانة كما يرسله الخادم */
+export const failField = (status: number, message: string, field: string, code = 'VALIDATION'): MockReply =>
+  fail(status, message, code, { fields: { [field]: message } });

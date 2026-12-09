@@ -57,7 +57,11 @@ const shift = (iso: string, days: number): string => isoDay(new Date(new Date(`$
 
 const formatsOf = (locale: Locale) => ({
   date: { format: (d: Date | number) => formatDate(locale, d, 'date', 'UTC') },
-  short: new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
+  // محور الرسم «4/11» باللغتين — en-GB يكتبها «04/11» بصفر (3 ديسمبر 2026)
+  short:
+    locale === 'en'
+      ? { format: (d: Date) => `${d.getUTCDate()}/${d.getUTCMonth() + 1}` }
+      : new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
 });
 const FORMATS: Readonly<Record<Locale, ReturnType<typeof formatsOf>>> = { ar: formatsOf('ar'), en: formatsOf('en') };
 const fmt = (iso: string, locale: Locale, kind: 'date' | 'short' = 'date') =>

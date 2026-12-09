@@ -9,6 +9,7 @@ import { Icon, type IconName } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
+import { LtrCodes } from '@/components/ltr-codes';
 import { when } from '@/lib/orders';
 
 interface Item {
@@ -258,7 +259,9 @@ export function NotificationsInbox({
                         {unread ? <span className="visually-hidden">{t('غير مقروء: ', 'Unread: ')}</span> : null}
                         {ev.title}
                       </span>
-                      {n.body ? <span className="vx-note__body">{n.body}</span> : null}
+                      {n.body ? <span className="vx-note__body">
+                          <LtrCodes text={n.body} />
+                        </span> : null}
                     </span>
                     <span className="vx-note__meta">
                       <span className="vx-note__time">{when(n.createdAt, locale)}</span>
