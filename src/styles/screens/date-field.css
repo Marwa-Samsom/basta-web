@@ -72,3 +72,18 @@
   .date-field { display: block; }
   .date-pop { inline-size: min(18.5rem, calc(100vw - 2 * var(--space-4))); }
 }
+
+/* M9 الجوال: التقويم ورقة ثابتة من أسفل الشاشة — كان ينزل تحتها (835 من 812) في نماذج آخر الصفحة (3 ديسمبر 2026) */
+@media (max-width: 480px) {
+  .date-pop {
+    position: fixed;
+    inset-inline: var(--space-4);
+    inset-block-start: auto;
+    inset-block-end: var(--space-4);
+    inline-size: auto;
+    box-shadow: var(--shadow-overlay);
+  }
+}
+@media (pointer: coarse), (max-width: 480px) {
+  .date-pop__head .icon-btn--sm { inline-size: 40px; block-size: 40px; }
+}

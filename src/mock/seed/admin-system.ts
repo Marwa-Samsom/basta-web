@@ -61,6 +61,9 @@ export interface AdminPopup {
   kind: 'admin_vendor' | 'store_visitor';
   titleAr: string;
   bodyAr: string | null;
+  /** العنوان والنصّ بالإنجليزية — بلاهما يرى الزائر الإنجليزي العربي */
+  titleEn?: string | null;
+  bodyEn?: string | null;
   imageKey: string | null;
   imageUrl: string | null;
   ctaLabel: string | null;
@@ -391,6 +394,8 @@ function popups(): AdminPopup[] {
       kind: 'admin_vendor',
       titleAr: 'حملة الشتاء بدأت — شارك بكوبون',
       bodyAr: 'أنشئ كوبوناً لمتجرك من «الكوبونات» واربطه بحملة الشتاء ليظهر في الرئيسية.',
+      titleEn: 'The winter campaign has started — join with a coupon',
+      bodyEn: 'Create a coupon for your shop under Coupons and link it to the winter campaign to appear on the home page.',
       imageKey: 'popups/winter',
       imageUrl: '/uploads/popups/winter/full.webp',
       ctaLabel: 'أنشئ كوبوناً',
@@ -410,6 +415,8 @@ function popups(): AdminPopup[] {
       kind: 'admin_vendor',
       titleAr: 'تحديث سياسة السحب',
       bodyAr: 'صار الحدّ الأدنى للسحب 20 ديناراً، وتُصرف السحوبات كل أحد وأربعاء.',
+      titleEn: 'Payout policy update',
+      bodyEn: 'The minimum payout is now 20 JOD, and payouts are sent every Sunday and Wednesday.',
       ctaLabel: 'المحفظة',
       ctaPath: '/vendor/finance',
       ctaKind: 'internal',

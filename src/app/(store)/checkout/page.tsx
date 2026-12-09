@@ -17,6 +17,7 @@ import { nameIn, type Locale } from '@/lib/i18n';
 import { withNext } from '@/lib/safe-path';
 import { imageUrl } from '@/lib/storefront';
 import { useReturnTick } from '@/lib/fresh';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface OrderResult {
   orderId: string;
@@ -62,6 +63,20 @@ type StepState = 'done' | 'current' | 'todo';
 
 const BLANK_ADDRESS = { recipientName: '', phone: '', country: 'JO', region: '', city: '', street: '', building: '' };
 type AddressForm = typeof BLANK_ADDRESS;
+/** خانات النموذج التي يقع عليها خطأ — المبنى يُدمج في خانة «الشارع ورقم البناء» */
+type AddressField = 'recipientName' | 'phone' | 'country' | 'region' | 'city' | 'street';
+const ADDRESS_FIELDS: readonly AddressField[] = ['recipientName', 'phone', 'country', 'region', 'city', 'street'];
+
+/**
+ * مسار الخادم ← خانته: `address.city` ← city، و`guestPhone` (من نسخة قديمة) ← الهاتف،
+ * و`address.building` ← خانة الشارع التي يُكتب فيها رقم البناء. ما سواها يبقى في الشريط.
+ */
+function addressFieldOf(path: string): AddressField | null {
+  if (path === 'guestPhone') return 'phone';
+  const key = path.startsWith('address.') ? path.slice('address.'.length) : null;
+  if (key === 'building') return 'street';
+  return ADDRESS_FIELDS.find((k) => k === key) ?? null;
+}
 
 /**
  * ما كتبه المشتري في تبويبه. البطاقة المرفوضة تنقله إلى «لم يكتمل الدفع»، و«أعد المحاولة»
@@ -219,6 +234,8 @@ function CheckoutForm() {
   const [error, setError] = useState<string | null>(null);
   const [blockers, setBlockers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر؛ والشريط لما لا يخصّ خانة — السلة، المخزون، الدفع (1 ديسمبر 2026)
+  const fe = useFieldErrors<AddressField>();
   // العناوين المحفوظة للداخل — تملأ الحقول نفسها ولا تغيّر شيئاً في الدفع
   const [saved, setSaved] = useState<SavedAddress[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -242,7 +259,8 @@ function CheckoutForm() {
     setBlockers(view.blockers);
   };
 
-  const set = (key: keyof typeof address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const set = (key: AddressField) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    fe.clear(key);
     setAddress((a) => ({ ...a, [key]: e.target.value }));
     // تعديل يدوي بعد الاختيار يجعل الحقول عنواناً آخر — لا تبقى البطاقة مختارة وهي لا تطابق
     if (key !== 'phone') setPicked(null);
@@ -251,11 +269,13 @@ function CheckoutForm() {
   const pick = (a: SavedAddress) => {
     setAddress(fieldsOf(a, locale));
     setPicked(a.id);
+    fe.reset();
   };
 
   const pickNew = () => {
     setAddress((a) => ({ ...a, recipientName: '', region: '', city: '', street: '', building: '' }));
     setPicked('new');
+    fe.reset();
   };
 
   const returned = useReturnTick();
@@ -321,12 +341,17 @@ function CheckoutForm() {
   async function calculate(): Promise<void> {
     setBusy(true);
     setError(null);
+    fe.reset();
     try {
       const q = await cartApi.quote({ country: address.country, region: address.region, city: address.city });
       setCartEmpty(q.itemCount === 0);
       priced(q, address);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر حساب الشحن.', "Couldn't calculate shipping."));
+      // الحساب يُرسل البلد والمحافظة والمدينة وحدها — خطأ غيرها يبقى في الشريط
+      setError(
+        fe.fromApi(err, (p) => (p === 'country' || p === 'region' || p === 'city' ? p : null), t('تعذّر حساب الشحن.', "Couldn't calculate shipping.")),
+      );
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -384,7 +409,8 @@ function CheckoutForm() {
       // رفض قاطع قبل أي مال ينهي المحاولة؛ 502/504 وانقطاع الشبكة يُبقيان المفتاح
       // (checkout-attempt) — «ادفع» ثانيةً يعيد الطلب نفسه إن كان خُصم، لا يدفع مرتين
       if (definitive(err)) endAttempt();
-      setError(err instanceof Error ? err.message : t('تعذّر إتمام الطلب.', "Couldn't place the order."));
+      setError(fe.fromApi(err, addressFieldOf, t('تعذّر إتمام الطلب.', "Couldn't place the order.")));
+      fe.focusFirst();
     } finally {
       // أجاب الخادم بطلب والصفحة تنتقل إليه: «ادفع» يبقى معطّلاً حتى تنتقل. كان يعود فعّالاً
       // أثناء الانتقال، فضغطة ثانية أرسلت محاولة بمفتاح جديد على سلة فرغت — «السلة فارغة.»
@@ -443,7 +469,14 @@ function CheckoutForm() {
         <div className="sp-main">
           <Section n={1} title={t('بيانات التواصل', 'Contact details')} state={stateOf(1)}>
             <div className="sp-fields">
-              <TextInput label={t('الهاتف', 'Phone')} dir="ltr" inputMode="tel" value={address.phone} onChange={set('phone')} />
+              <TextInput
+                label={t('الهاتف', 'Phone')}
+                dir="ltr"
+                inputMode="tel"
+                value={address.phone}
+                error={fe.of('phone')}
+                onChange={set('phone')}
+              />
             </div>
             <p className="sp-note sp-note--xs">
               <Icon name="info" size={14} />
@@ -498,14 +531,22 @@ function CheckoutForm() {
               </fieldset>
             ) : null}
             <div className="sp-fields sp-fields--3">
-              <TextInput label={t('اسم المستلم', 'Recipient name')} value={address.recipientName} onChange={set('recipientName')} />
-              <Field label={t('البلد', 'Country')}>
+              <TextInput
+                label={t('اسم المستلم', 'Recipient name')}
+                value={address.recipientName}
+                error={fe.of('recipientName')}
+                onChange={set('recipientName')}
+              />
+              <Field label={t('البلد', 'Country')} error={fe.of('country')}>
                 {(props) => (
                   <select
                     className="field__control"
                     {...props}
                     value={address.country}
-                    onChange={(e) => setAddress((a) => ({ ...a, country: e.target.value, region: '' }))}
+                    onChange={(e) => {
+                      fe.clear('country');
+                      setAddress((a) => ({ ...a, country: e.target.value, region: '' }));
+                    }}
                   >
                     <option value="JO">{t('الأردن', 'Jordan')}</option>
                     <option value="SA">{t('السعودية', 'Saudi Arabia')}</option>
@@ -515,10 +556,23 @@ function CheckoutForm() {
                   </select>
                 )}
               </Field>
-              <RegionSelect country={address.country} value={address.region} onChange={(v) => setAddress((a) => ({ ...a, region: v }))} />
-              <TextInput label={t('المدينة', 'City')} value={address.city} onChange={set('city')} />
+              <RegionSelect
+                country={address.country}
+                value={address.region}
+                error={fe.of('region')}
+                onChange={(v) => {
+                  fe.clear('region');
+                  setAddress((a) => ({ ...a, region: v }));
+                }}
+              />
+              <TextInput label={t('المدينة', 'City')} value={address.city} error={fe.of('city')} onChange={set('city')} />
               <div className="sp-fields__wide">
-                <TextInput label={t('الشارع ورقم البناء', 'Street and building number')} value={address.street} onChange={set('street')} />
+                <TextInput
+                  label={t('الشارع ورقم البناء', 'Street and building number')}
+                  value={address.street}
+                  error={fe.of('street')}
+                  onChange={set('street')}
+                />
               </div>
             </div>
             {/* سلة فارغة: لا شحن يُحسب ولا إجمالي صفر يُعرض */}

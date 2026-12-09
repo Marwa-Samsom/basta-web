@@ -81,4 +81,6 @@
   color: var(--text-muted);
 }
 
-.vcp-campaign-field { max-inline-size: 420px; }
+/* اسم الحملة وموعدها كاملاً — 420px كانت تقصّ «6:19 م» إلى «L9» */
+.vcp-campaign-field { max-inline-size: 640px; }
+.vcp-campaign-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }

@@ -443,12 +443,14 @@ get('/storefront/popup', (req) => {
       kind: p.kind,
       title: tr(req.lang, p.titleAr, p.titleEn),
       body: p.bodyAr === null ? null : tr(req.lang, p.bodyAr, p.bodyEn ?? p.bodyAr),
+      titleEn: p.titleEn,
+      bodyEn: p.bodyEn ?? null,
       imageUrl: p.imageKey ? upload(p.imageKey, 'full.webp') : null,
       cta: p.cta
         ? { kind: p.cta.kind, label: p.cta.labelAr === null ? null : tr(req.lang, p.cta.labelAr, p.cta.labelEn ?? p.cta.labelAr), href: p.cta.href, code: p.cta.code }
         : null,
       campaign: campaign
-        ? { id: campaign.id, nameAr: tr(req.lang, campaign.nameAr, campaign.nameEn), startsAt: campaign.startsAt, endsAt: campaign.endsAt }
+        ? { id: campaign.id, nameAr: campaign.nameAr, nameEn: campaign.nameEn, startsAt: campaign.startsAt, endsAt: campaign.endsAt }
         : null,
       frequency: p.frequency,
     },

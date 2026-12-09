@@ -416,6 +416,9 @@ a:hover { color: var(--brand-hover); }
 }
 .tile-icon--brand { background: var(--brand-subtle); border-color: transparent; color: var(--brand-text); }
 .tile-icon--round { border-radius: var(--radius-full); }
+/* شعار المتجر في رأس لوحته مكان الأيقونة (1 ديسمبر 2026) */
+.dash__ident-logo { overflow: hidden; padding: 0; background: var(--surface-card); }
+.dash__ident-logo img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
 
 /* هيكل التحميل — الشكل قبل البيانات لا دوّار في فراغ */
 .skeleton {
@@ -513,7 +516,29 @@ select.field__control { block-size: var(--ctrl-h); min-height: 0; padding-block:
   color: var(--text-muted);
 }
 
-.field__control[aria-invalid='true'] { border-color: var(--danger); }
+/*
+ * خطأ الخانة: إطار أحمر حولها وسببه تحتها (1 ديسمبر 2026). يبقى أحمر تحت المؤشّر وفي التركيز —
+ * كان التمرير فوق الخانة يعيد إطارها رمادياً. والخانات المغلّفة (رقم بوحدته، مبلغ بعملته) إطارها
+ * على الغلاف فيحمرّ هو، والتاريخ زرّ، ومربّع الاختيار ومجموعة الأزرار بحلقة حمراء حولها.
+ */
+.field__control[aria-invalid='true'],
+.field__control[aria-invalid='true']:hover:not(:disabled),
+.field__control[aria-invalid='true']:focus-visible,
+:is(input, select, textarea)[aria-invalid='true']:not([type='checkbox'], [type='radio']),
+.date-field__btn[data-invalid='true'],
+.date-field__btn[data-invalid='true']:hover:not(:disabled),
+.date-field__btn[data-invalid='true']:focus-visible { border-color: var(--danger); }
+.ac2-unit.ac2-unit:has([aria-invalid='true']),
+.vx-amount.vx-amount:has([aria-invalid='true']),
+.ac2-unit.ac2-unit[aria-invalid='true'],
+.vx-amount.vx-amount[aria-invalid='true'] { border-color: var(--danger); }
+input:is([type='checkbox'], [type='radio'])[aria-invalid='true'] { outline: 2px solid var(--danger); outline-offset: 2px; }
+.field-invalid,
+:is([role='group'], [role='radiogroup'], fieldset, .seg, label)[aria-invalid='true'] {
+  border-color: var(--danger);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--danger);
+}
 
 .field__error {
   color: var(--danger-text);
@@ -1215,6 +1240,22 @@ a.stat:hover { box-shadow: var(--shadow-md); }
 }
 .card--flush .empty { border: 0; box-shadow: none; border-radius: 0; }
 
+/* «هل تقصد: X، Y؟» تحت «لا نتائج» في كل صندوق بحث (1 ديسمبر 2026) — كل اسم رابط أو زرّ يعيد البحث به */
+.dym { margin: 0; max-inline-size: 56ch; font-size: var(--text-base); color: var(--text-body); line-height: 1.8; overflow-wrap: anywhere; }
+.dym__name {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--brand-text);
+  font-weight: var(--weight-semi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dym__name:hover { text-decoration-thickness: 2px; }
+
 
 /* شارة تلي رقماً في خلية جدول — بلا فاصل تلتصق: «3منخفض» */
 .badge--after { margin-inline-start: var(--space-2); }
@@ -1687,4 +1728,43 @@ a.stat:hover { box-shadow: var(--shadow-md); }
   .sd-404 { padding: var(--space-12) var(--space-4); }
   .sd-404__code { font-size: var(--text-3xl); }
   .sd-404__title { font-size: var(--text-xl); }
+}
+.ltr-code { white-space: nowrap; }
+
+/* ===========================================================================
+   الجوال — جولة المطابقة الثالثة (3 ديسمبر 2026): ما كان أعرض من الشاشة أو أصغر من الإصبع
+   =========================================================================== */
+@media (max-width: 640px) {
+  /* M1 شريط اللوحة: العنوان يصغر بنقاط والأدوات لا تُدفع خارج الشاشة — «Announcements» كانت تمدّ
+     الصفحة إلى 451 بكسل و«✕» خارجها */
+  .dash__bar { gap: var(--space-2); }
+  .dash__title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dash__tools { flex: none; gap: 6px; margin-inline-start: 0; }
+
+  /* M2 لوحة الجرس بعرض الشاشة لا مربوطة بطرف الجرس — كانت تُقصّ يميناً بالعربي ويساراً بالإنجليزي */
+  .bell__panel {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-start: 64px;
+    inline-size: auto;
+  }
+
+  /* M5 رأس المتجر لا يلتصق: ارتفاعه ~245 بكسل كان ثلث الشاشة في كل صفحة */
+  .store__head { position: static; }
+}
+
+/* أهداف اللمس 40 بكسل على الأقل — روابط قائمة وحدها وأزرار أيقونات (M11) */
+@media (pointer: coarse), (max-width: 640px) {
+  .store__foot-col a,
+  .sp-back, .vm-back, .ao-back,
+  nav[aria-label] ol > li > a,
+  .ac-auth__foot a, .id-forgot, .ac-link-btn,
+  .sp-ship__track, .sd-section__link, .sd-pdp__shop {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 40px;
+  }
+  /* «امسح المكتوب» يبقى 26 بكسل شكلاً، ومساحة لمسه 40 */
+  .field__clear { position: relative; }
+  .field__clear::after { content: ''; position: absolute; inset: -7px; }
 }

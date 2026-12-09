@@ -57,7 +57,11 @@ const shift = (iso: string, days: number): string => isoDay(new Date(new Date(`$
 
 const formatsOf = (locale: Locale) => ({
   date: { format: (d: Date | number) => formatDate(locale, d, 'date', 'UTC') },
-  short: new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
+  // محور الرسم «4/11» باللغتين — en-GB يكتبها «04/11» بصفر (3 ديسمبر 2026)
+  short:
+    locale === 'en'
+      ? { format: (d: Date) => `${d.getUTCDate()}/${d.getUTCMonth() + 1}` }
+      : new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'numeric', timeZone: 'UTC' }),
 });
 const FORMATS: Readonly<Record<Locale, ReturnType<typeof formatsOf>>> = { ar: formatsOf('ar'), en: formatsOf('en') };
 const fmt = (iso: string, locale: Locale, kind: 'date' | 'short' = 'date') =>
@@ -129,20 +133,22 @@ function Chart({ c }: { c: CurrencyReport }) {
           </span>
         ))}
       </div>
-      {/* الرسم لقارئ الشاشة: الأرقام نفسها جدولاً */}
-      <table className="visually-hidden">
-        <caption>
-          {metric === 'sales' ? t('المبيعات', 'Sales') : t('الطلبات', 'Orders')} {t('لكل فترة', 'per period')}
-        </caption>
-        <tbody>
-          {data.map((b) => (
-            <tr key={b.title}>
-              <th scope="row">{b.title}</th>
-              <td>{text(b)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* الرسم لقارئ الشاشة: الأرقام نفسها جدولاً — داخل غلاف مخفي، لأنّ الجدول لا يصغر لعرض 1px فكان يمدّ الصفحة جانبياً على الجوال */}
+      <div className="visually-hidden">
+        <table>
+          <caption>
+            {metric === 'sales' ? t('المبيعات', 'Sales') : t('الطلبات', 'Orders')} {t('لكل فترة', 'per period')}
+          </caption>
+          <tbody>
+            {data.map((b) => (
+              <tr key={b.title}>
+                <th scope="row">{b.title}</th>
+                <td>{text(b)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="vx-hint">
         <Icon name="info" size={13} />
         {t(

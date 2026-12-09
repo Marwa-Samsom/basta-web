@@ -1,19 +1,36 @@
 'use client';
 
 import { Fragment, useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { ClearableInput, EmptyState } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminList } from '@/lib/admin';
-import { intlLocale, localized, type Locale } from '@/lib/i18n';
+import { intlLocale, localized, nameIn, type Locale } from '@/lib/i18n';
+
+/**
+ * رمز مستعمل أو قيمة مكرّرة (409 DUPLICATE) يخصّان خانة بعينها ولا يسمّيانها: يُعاد الخطأ
+ * بخانته ليظهر تحتها لا في الشريط.
+ */
+const duplicateOn =
+  (field: string) =>
+  (err: unknown): never => {
+    if (err instanceof ApiError && err.code === 'DUPLICATE') throw new ApiError(err.status, err.message, err.code, { ...err.details, fields: { [field]: err.message } });
+    throw err;
+  };
+
+type NewKey = 'code' | 'nameAr' | 'inputType' | 'unit' | 'values' | 'isVariantAxis';
+const NEW_KEYS: readonly NewKey[] = ['code', 'nameAr', 'inputType', 'unit', 'values', 'isVariantAxis'];
 
 interface Attr {
   id: string;
   code: string;
   nameAr: string;
+  nameEn?: string | null;
   inputType: string;
   unit: string | null;
   isFilterable: boolean;
@@ -99,6 +116,12 @@ function Attributes() {
   const [draft, setDraft] = useState({ code: '', nameAr: '', inputType: 'select', unit: '', values: '', isFilterable: true, isVariantAxis: false });
   const [showNew, setShowNew] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const fe = useFieldErrors<NewKey>();
+  /** تعديل خانة في «خصيصة جديدة» يمحو خطأها */
+  const edit = (key: NewKey, patch: Partial<typeof draft>) => {
+    fe.clear(key);
+    setDraft({ ...draft, ...patch });
+  };
   if (!data) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
   const shown = list.items;
@@ -127,7 +150,7 @@ function Attributes() {
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
-          <button type="button" className="btn btn--primary" aria-expanded={showNew} onClick={() => setShowNew((v) => !v)}>
+          <button type="button" className="btn btn--primary" aria-expanded={showNew} onClick={() => (fe.reset(), setShowNew((v) => !v))}>
             <Icon name="plus" size={15} />
             {t('خصيصة جديدة', 'New attribute')}
           </button>
@@ -142,32 +165,63 @@ function Attributes() {
           <div className="ac2-form">
             <label className="field">
               <span className="field__label">{t('الرمز (لاتيني)', 'Code (Latin letters)')}</span>
-              <ClearableInput className="field__control num" dir="ltr" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value.toLowerCase() })} />
+              <ClearableInput
+                className="field__control num"
+                dir="ltr"
+                value={draft.code}
+                onChange={(e) => edit('code', { code: e.target.value.toLowerCase() })}
+                {...invalidProps('attr-new-code', fe.of('code'))}
+              />
+              <FieldError id="attr-new-code" message={fe.of('code')} />
             </label>
             <label className="field">
               <span className="field__label">{t('الاسم', 'Name')}</span>
-              <ClearableInput className="field__control" value={draft.nameAr} onChange={(e) => setDraft({ ...draft, nameAr: e.target.value })} />
+              <ClearableInput
+                className="field__control"
+                value={draft.nameAr}
+                onChange={(e) => edit('nameAr', { nameAr: e.target.value })}
+                {...invalidProps('attr-new-name', fe.of('nameAr'))}
+              />
+              <FieldError id="attr-new-name" message={fe.of('nameAr')} />
             </label>
             <label className="field">
               <span className="field__label">{t('النوع', 'Type')}</span>
-              <select className="field__control" value={draft.inputType} onChange={(e) => setDraft({ ...draft, inputType: e.target.value })}>
+              <select
+                className="field__control"
+                value={draft.inputType}
+                onChange={(e) => (fe.clear('isVariantAxis'), edit('inputType', { inputType: e.target.value }))}
+                {...invalidProps('attr-new-type', fe.of('inputType'))}
+              >
                 {Object.entries(types).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
                 ))}
               </select>
+              <FieldError id="attr-new-type" message={fe.of('inputType')} />
             </label>
             {draft.inputType === 'number' ? (
               <label className="field">
                 <span className="field__label">{t('الوحدة', 'Unit')}</span>
-                <ClearableInput className="field__control" value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })} />
+                <ClearableInput
+                  className="field__control"
+                  value={draft.unit}
+                  onChange={(e) => edit('unit', { unit: e.target.value })}
+                  {...invalidProps('attr-new-unit', fe.of('unit'))}
+                />
+                <FieldError id="attr-new-unit" message={fe.of('unit')} />
               </label>
             ) : null}
             {draft.inputType === 'select' || draft.inputType === 'multiselect' ? (
               <label className="field ac2-form__wide">
                 <span className="field__label">{t('القيم (مفصولة بفاصلة)', 'Values (comma-separated)')}</span>
-                <ClearableInput className="field__control" value={draft.values} onChange={(e) => setDraft({ ...draft, values: e.target.value })} />
+                <ClearableInput
+                  className="field__control"
+                  value={draft.values}
+                  onChange={(e) => edit('values', { values: e.target.value })}
+                  {...invalidProps('attr-new-values', fe.of('values'))}
+                />
+                <FieldError id="attr-new-values" message={fe.of('values')} />
               </label>
             ) : null}
             <div className="ac2-form__actions ac2-form__wide">
@@ -176,9 +230,15 @@ function Attributes() {
                 {t('تُفلتر بها النتائج', 'Results can be filtered by it')}
               </label>
               <label className="ac2-check">
-                <input type="checkbox" checked={draft.isVariantAxis} onChange={(e) => setDraft({ ...draft, isVariantAxis: e.target.checked })} />{' '}
+                <input
+                  type="checkbox"
+                  checked={draft.isVariantAxis}
+                  onChange={(e) => edit('isVariantAxis', { isVariantAxis: e.target.checked })}
+                  {...invalidProps('attr-new-axis', fe.of('isVariantAxis'))}
+                />{' '}
                 {t('محور متغيّرات (مقاس، لون)', 'Variant axis (size, color)')}
               </label>
+              <FieldError id="attr-new-axis" message={fe.of('isVariantAxis')} />
               <span className="ac2-end">
                 <button
                   type="button"
@@ -187,18 +247,25 @@ function Attributes() {
                   onClick={() =>
                     void act.run(async () => {
                       const values = draft.values.split(/[,،]/).map((v) => v.trim()).filter(Boolean).map((valueAr) => ({ valueAr }));
-                      await api('/admin/attributes', {
-                        method: 'POST',
-                        body: {
-                          code: draft.code,
-                          nameAr: draft.nameAr,
-                          inputType: draft.inputType,
-                          isFilterable: draft.isFilterable,
-                          isVariantAxis: draft.isVariantAxis,
-                          ...(draft.unit ? { unit: draft.unit } : {}),
-                          ...(values.length ? { values } : {}),
-                        },
-                      });
+                      await sendForm(
+                        fe,
+                        // قيم القائمة كلها خانة واحدة: «values.3.valueAr» تحت «القيم»
+                        (path) => (path.startsWith('values') ? 'values' : (NEW_KEYS as readonly string[]).includes(path) ? (path as NewKey) : null),
+                        t('تعذّر إضافة الخصيصة.', "Couldn't add the attribute."),
+                        () =>
+                          api('/admin/attributes', {
+                            method: 'POST',
+                            body: {
+                              code: draft.code,
+                              nameAr: draft.nameAr,
+                              inputType: draft.inputType,
+                              isFilterable: draft.isFilterable,
+                              isVariantAxis: draft.isVariantAxis,
+                              ...(draft.unit ? { unit: draft.unit } : {}),
+                              ...(values.length ? { values } : {}),
+                            },
+                          }).catch((err: unknown) => duplicateOn(err instanceof ApiError && err.details?.['code'] ? 'code' : 'values')(err)),
+                      );
                       setDraft({ code: '', nameAr: '', inputType: 'select', unit: '', values: '', isFilterable: true, isVariantAxis: false });
                       reload();
                     }, t('أُضيفت الخصيصة.', 'Attribute added.'))
@@ -213,7 +280,7 @@ function Attributes() {
       ) : null}
 
       {shown.length === 0 ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setQ} />}
           icon="file"
           title={none ? t('لا خصائص بعد', 'No attributes yet') : t('لا خصائص بهذه التصفية', 'No attributes match this filter')}
           actions={
@@ -253,7 +320,7 @@ function Attributes() {
                     <tr>
                       <td>
                         <span className="ac2-inline">
-                          <strong>{a.nameAr}</strong>
+                          <strong>{nameIn(locale, a)}</strong>
                           {a.archivedAt ? <span className="badge badge--pending">{t('مؤرشفة', 'Archived')}</span> : null}
                         </span>
                       </td>
@@ -309,6 +376,8 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
   const [name, setName] = useState(a.nameAr);
   const [newValue, setNewValue] = useState('');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  // ثلاث خانات مستقلّة: الاسم، وتصحيح قيمة (بمعرّفها)، والقيمة الجديدة
+  const fe = useFieldErrors<string>();
   const used = usedCount(a._count) > 0;
   const hasValues = a.inputType === 'select' || a.inputType === 'multiselect';
   const base = `/admin/attributes/${a.id}`;
@@ -328,14 +397,22 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
           {t('الاسم', 'Name')}
         </label>
         <div className="ac2-inline">
-          <ClearableInput id={`attr-name-${a.id}`} className="field__control" value={name} onChange={(e) => setName(e.target.value)} />
+          <ClearableInput
+            id={`attr-name-${a.id}`}
+            className="field__control"
+            value={name}
+            onChange={(e) => (fe.clear('name'), setName(e.target.value))}
+            {...invalidProps(`attr-name-${a.id}`, fe.of('name'))}
+          />
           <button
             type="button"
             className="btn btn--secondary btn--sm"
             disabled={act.busy || name.trim().length < 2 || name.trim() === a.nameAr}
             onClick={() =>
               void act.run(async () => {
-                await api(base, { method: 'PATCH', body: { nameAr: name.trim() } });
+                await sendForm(fe, (p) => (p === 'nameAr' ? 'name' : null), t('تعذّر حفظ الاسم.', "Couldn't save the name."), () =>
+                  api(base, { method: 'PATCH', body: { nameAr: name.trim() } }),
+                );
                 onChanged();
               }, t('حُفظ الاسم.', 'Name saved.'))
             }
@@ -343,13 +420,14 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
             {t('احفظ الاسم', 'Save name')}
           </button>
         </div>
+        <FieldError id={`attr-name-${a.id}`} message={fe.of('name')} />
         <span className="ac2-fine">{t('الرمز والنوع والمحور ثابتة — المنتجات تشير إليها.', 'Code, type and axis are fixed — products refer to them.')}</span>
 
         {hasValues ? (
           <>
             <span className="field__label">{t('القيم', 'Values')}</span>
             {a.values.length ? (
-              <div className="stack stack--tight" role="list" aria-label={t(`قيم ${a.nameAr}`, `${a.nameAr} values`)}>
+              <div className="stack stack--tight" role="list" aria-label={t(`قيم ${a.nameAr}`, `${nameIn('en', a)} values`)}>
                 {a.values.map((v) => {
                   const vUsed = usedCount(v._count) > 0;
                   const draft = editing?.id === v.id ? editing.text : null;
@@ -361,7 +439,8 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                             className="field__control"
                             aria-label={t(`الاسم الصحيح لـ «${v.valueAr}»`, `Correct name for “${v.valueAr}”`)}
                             value={draft}
-                            onChange={(e) => setEditing({ id: v.id, text: e.target.value })}
+                            onChange={(e) => (fe.clear(`v-${v.id}`), setEditing({ id: v.id, text: e.target.value }))}
+                            {...invalidProps(`attr-value-${v.id}`, fe.of(`v-${v.id}`))}
                           />
                           <button
                             type="button"
@@ -369,7 +448,9 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                             disabled={act.busy || !draft.trim() || draft.trim() === v.valueAr}
                             onClick={() =>
                               void act.run(async () => {
-                                await api(`${base}/values/${v.id}`, { method: 'PATCH', body: { valueAr: draft.trim() } });
+                                await sendForm(fe, (p) => (p === 'valueAr' ? `v-${v.id}` : null), t('تعذّر تصحيح القيمة.', "Couldn't correct the value."), () =>
+                                  api(`${base}/values/${v.id}`, { method: 'PATCH', body: { valueAr: draft.trim() } }).catch(duplicateOn('valueAr')),
+                                );
                                 setEditing(null);
                                 onChanged();
                               }, t('صُحّحت القيمة — يراها كل منتج يستعملها.', 'Value corrected — every product using it shows the new name.'))
@@ -377,9 +458,10 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                           >
                             {t('احفظ', 'Save')}
                           </button>
-                          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
+                          <button type="button" className="btn btn--ghost btn--sm" onClick={() => (fe.clear(`v-${v.id}`), setEditing(null))}>
                             {t('تراجع', 'Cancel')}
                           </button>
+                          <FieldError id={`attr-value-${v.id}`} message={fe.of(`v-${v.id}`)} />
                         </>
                       ) : (
                         <>
@@ -432,9 +514,10 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
               <ClearableInput
                 className="field__control"
                 placeholder={t('قيمة جديدة', 'New value')}
-                aria-label={t(`قيمة جديدة لـ ${a.nameAr}`, `New value for ${a.nameAr}`)}
+                aria-label={t(`قيمة جديدة لـ ${a.nameAr}`, `New value for ${nameIn('en', a)}`)}
                 value={newValue}
-                onChange={(e) => setNewValue(e.target.value)}
+                onChange={(e) => (fe.clear('new'), setNewValue(e.target.value))}
+                {...invalidProps(`attr-new-value-${a.id}`, fe.of('new'))}
               />
               <button
                 type="button"
@@ -442,7 +525,9 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                 disabled={act.busy || !newValue.trim()}
                 onClick={() =>
                   void act.run(async () => {
-                    await api(`${base}/values`, { method: 'POST', body: { valueAr: newValue.trim() } });
+                    await sendForm(fe, (p) => (p === 'valueAr' || p === 'hexColor' ? 'new' : null), t('تعذّر إضافة القيمة.', "Couldn't add the value."), () =>
+                      api(`${base}/values`, { method: 'POST', body: { valueAr: newValue.trim() } }).catch(duplicateOn('valueAr')),
+                    );
                     setNewValue('');
                     onChanged();
                   }, t('أُضيفت القيمة.', 'Value added.'))
@@ -452,6 +537,7 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                 {t('أضف قيمة', 'Add value')}
               </button>
             </div>
+            <FieldError id={`attr-new-value-${a.id}`} message={fe.of('new')} />
           </>
         ) : null}
 
@@ -463,7 +549,7 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
               disabled={act.busy}
               onClick={async () => {
                 const sure = await confirm({
-                  title: t(`تحذف «${a.nameAr}»؟`, `Delete “${a.nameAr}”?`),
+                  title: t(`تحذف «${a.nameAr}»؟`, `Delete “${nameIn('en', a)}”?`),
                   body: t('لا يستعملها منتج — تُحذف هي وقيمها، ويبقى أثرها في سجل التدقيق.', 'No product uses it — it is deleted with its values, and a trace stays in the audit log.'),
                   confirmLabel: t('احذف الخصيصة', 'Delete attribute'),
                   danger: true,
@@ -498,7 +584,7 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
               disabled={act.busy}
               onClick={async () => {
                 const sure = await confirm({
-                  title: t(`تؤرشف «${a.nameAr}»؟`, `Archive “${a.nameAr}”?`),
+                  title: t(`تؤرشف «${a.nameAr}»؟`, `Archive “${nameIn('en', a)}”?`),
                   body: t(
                     'مستعملة فلا تُحذف. تختفي من خيارات البائعين لمنتج جديد، وتبقى عند المنتجات التي تستعملها — ويمكن استرجاعها.',
                     'It is in use, so it cannot be deleted. It disappears from sellers’ options for new products and stays on the products that use it — and it can be restored.',

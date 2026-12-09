@@ -11,6 +11,7 @@ import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { clearSessionExpiredFlag, peekSessionExpiredFlag } from '@/components/session-expired';
 import { Field, TextInput } from '@/components/ui';
+import { splitApiError, useFieldErrors } from '@/lib/field-errors';
 import { homeFor, internalPath, withNext } from '@/lib/safe-path';
 
 interface LoginResponse {
@@ -51,14 +52,16 @@ function ClearButton({
 function EmailField({
   value,
   onChange,
+  error,
 }: {
   value: string;
   onChange: (value: string) => void;
+  error?: string | undefined;
 }) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   return (
-    <Field label={t('البريد الإلكتروني', 'Email')}>
+    <Field label={t('البريد الإلكتروني', 'Email')} error={error}>
       {(props) => (
         <span className="ac-clearable">
           <input
@@ -87,15 +90,17 @@ function EmailField({
 function PasswordField({
   value,
   onChange,
+  error,
 }: {
   value: string;
   onChange: (value: string) => void;
+  error?: string | undefined;
 }) {
   const t = useT();
   const [shown, setShown] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return (
-    <Field label={t('كلمة المرور', 'Password')}>
+    <Field label={t('كلمة المرور', 'Password')} error={error}>
       {(props) => (
         <span className="ac-pw">
           <input
@@ -151,11 +156,27 @@ function LoginForm() {
   // وصل هنا لأن جلسته انتهت (SessionExpiredRedirect) — يُقال له ذلك بدل نموذج دخول بلا سبب
   const [expired] = useState(peekSessionExpiredFlag);
   useEffect(clearSessionExpiredFlag, []);
+  // خطأ الصيغة (بريد غير صحيح، خانة فارغة) تحت خانته؛ «البريد أو كلمة المرور غير صحيحة»
+  // يبقى في الشريط عمداً — لا يُقال أيّهما الخطأ (1 ديسمبر 2026)
+  const fe = useFieldErrors<'email' | 'password' | 'totp'>();
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
-    setBusy(true);
     setError(null);
+    // كلمة مرور فارغة لا تُرسل: الخادم يردّها «غير صحيحة» في الشريط، والسبب الحقيقي أنها فارغة.
+    // وبريد بلا شكل بريد (بلا @ أو نطاق) يُقال تحت خانته فوراً — خطأ صيغة لا يكشف شيئاً عن الحسابات
+    // (1 ديسمبر 2026)؛ أمّا بريد صحيح الشكل وكلمة مرور خاطئة فيبقى «البريد أو كلمة المرور غير صحيحة.» في الشريط
+    const emailBad = !email.trim()
+      ? t('اكتب بريدك الإلكتروني.', 'Enter your email.')
+      : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())
+        ? t('صيغة البريد غير صحيحة.', 'Invalid email format.')
+        : '';
+    if (!needsTotp && fe.replace({ email: emailBad, password: password ? '' : t('اكتب كلمة المرور.', 'Enter your password.') })) {
+      fe.focusFirst();
+      return;
+    }
+    fe.reset();
+    setBusy(true);
     try {
       const res = await api<LoginResponse>('/auth/login', {
         method: 'POST',
@@ -168,6 +189,13 @@ function LoginForm() {
       router.push(res.requiresTotpSetup ? '/account/2fa' : (next ?? homeFor(session.roles())));
     } catch (err) {
       const message = err instanceof Error ? err.message : t('تعذّر تسجيل الدخول.', "Couldn't sign in.");
+      // خطأ صيغة على خانة (البريد، شكل الرمز) تحتها — قبل فحص «اطلب الرمز» الذي يطابق نصّ رسالة الرمز
+      const split = splitApiError(err, ['email', 'password', 'totp'] as const, message);
+      if (fe.replace(split.fields)) {
+        setError(split.banner);
+        fe.focusFirst();
+        return;
+      }
       // الخادم يطلب رمز التحقق الثنائي ممّن فعّله — الحقل يظهر عندها لا قبلها.
       // أول طلب للرمز ليس خطأً بل خطوة: يشرحها شريط المعلومات لا تنبيه أحمر.
       // الرمز أولاً — النصّ بلغة الصفحة؛ والنصّ العربي لخادم أقدم لا يرسل الرمز
@@ -188,6 +216,7 @@ function LoginForm() {
     setUseRecovery(false);
     setTotp('');
     setError(null);
+    fe.reset();
   }
 
   const sub = isAdmin
@@ -252,8 +281,12 @@ function LoginForm() {
                   dir="ltr"
                   placeholder="XXXXX-XXXXX"
                   maxLength={11}
+                  error={fe.of('totp')}
                   value={totp}
-                  onChange={(e) => setTotp(e.target.value.trim())}
+                  onChange={(e) => {
+                    fe.clear('totp');
+                    setTotp(e.target.value.trim());
+                  }}
                 />
               ) : (
                 <TextInput
@@ -265,8 +298,12 @@ function LoginForm() {
                   dir="ltr"
                   placeholder="000000"
                   maxLength={6}
+                  error={fe.of('totp')}
                   value={totp}
-                  onChange={(e) => setTotp(digitsOnly(e.target.value))}
+                  onChange={(e) => {
+                    fe.clear('totp');
+                    setTotp(digitsOnly(e.target.value));
+                  }}
                 />
               )}
               <button
@@ -276,6 +313,7 @@ function LoginForm() {
                   setUseRecovery((v) => !v);
                   setTotp('');
                   setError(null);
+                  fe.clear('totp');
                 }}
               >
                 {useRecovery
@@ -285,8 +323,22 @@ function LoginForm() {
             </>
           ) : (
             <>
-              <EmailField value={email} onChange={setEmail} />
-              <PasswordField value={password} onChange={setPassword} />
+              <EmailField
+                value={email}
+                error={fe.of('email')}
+                onChange={(v) => {
+                  fe.clear('email');
+                  setEmail(v);
+                }}
+              />
+              <PasswordField
+                value={password}
+                error={fe.of('password')}
+                onChange={(v) => {
+                  fe.clear('password');
+                  setPassword(v);
+                }}
+              />
               {/* رابط لا تسمية: البحث بالتسمية «كلمة المرور» يبقى يجد الحقل وحده */}
               <Link href={withNext('/forgot', next)} className="id-forgot">
                 {t('نسيت كلمة المرور؟', 'Forgot your password?')}

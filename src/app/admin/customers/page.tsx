@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Feedback, Loading, MoreButton, ReasonButton, SearchBox, SortButton } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -64,7 +65,7 @@ export default function AdminCustomersPage() {
       {!data ? (
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
-        <Empty
+        <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
           icon="users"
           title={search.trim() ? t('لا عملاء بهذا البحث', 'No customers match this search') : t('لا عملاء بعد', 'No customers yet')}
           actions={

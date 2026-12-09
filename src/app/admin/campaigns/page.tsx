@@ -1,15 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton, SearchBox } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, SearchBox, invalidProps, sendFile, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { ClearableInput, EmptyState } from '@/components/ui';
 import { DateField } from '@/components/date-field';
 import { api } from '@/lib/api';
 import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
-import { formatDate, localized, type Locale } from '@/lib/i18n';
+import { formatDate, localized, nameIn, type Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
+import { useFieldErrors } from '@/lib/field-errors';
+
+type FormKey = 'nameAr' | 'nameEn' | 'placement' | 'startsAt' | 'endsAt' | 'couponId' | 'visitorPlacement' | 'visitorImage';
+const FORM_KEYS: readonly string[] = ['nameAr', 'nameEn', 'placement', 'startsAt', 'endsAt', 'couponId'];
+/** مسار الخادم ← خانة النموذج: نافذة الزوّار متداخلة في visitorPopup */
+const formKeyOf = (path: string): FormKey | null =>
+  path === 'visitorPopup.placement' ? 'visitorPlacement' : path === 'visitorPopup.imageKey' ? 'visitorImage' : FORM_KEYS.includes(path) ? (path as FormKey) : null;
 
 type Status = 'live' | 'scheduled' | 'ended' | 'paused';
 
@@ -149,11 +157,18 @@ export default function AdminCampaignsPage() {
   const { data, error, forbidden, reload } = list;
   const act = useAction();
   // picked: رمز المختار ليبقى ظاهراً ولو خرج من نتائج البحث، وusable=false إن لم يعد صالحاً
-  const [form, setForm] = useState<{ id: string | null; couponId: string | null; picked: { code: string; usable: boolean } | null; v: typeof EMPTY } | null>(null);
+  const [form, setFormState] = useState<{ id: string | null; couponId: string | null; picked: { code: string; usable: boolean } | null; v: typeof EMPTY } | null>(null);
+  const fe = useFieldErrors<FormKey>();
+  // كل تعديل يمرّ من هنا: يمحو خطأ الخانة التي تغيّرت، وفتح النموذج أو إغلاقه يبدأ بلا أخطاء
+  const setForm = (next: typeof form) => {
+    if (!next || !form || next.id !== form.id) fe.reset();
+    else for (const k of Object.keys(next.v) as (keyof typeof EMPTY)[]) if (next.v[k] !== form.v[k]) fe.clear(k === 'visitorImageKey' || k === 'visitorImageUrl' ? 'visitorImage' : (k as FormKey));
+    setFormState(next);
+  };
   // «كوبون يُعلَن» بحثاً برمزه وأوّل عشرين — كانت كل الكوبونات المفعّلة قائمة واحدة (ACFG-039، 31 أكتوبر 2026)
   const [couponSearch, setCouponSearch] = useState('');
   const cq = new URLSearchParams(couponSearch.trim() ? { q: couponSearch.trim() } : {});
-  const coupons = useAdminData<{ items: CouponOption[]; total: number }>(form ? `/admin/campaigns/coupon-options?${cq}` : null);
+  const coupons = useAdminData<{ items: CouponOption[]; total: number; didYouMean?: string[] }>(form ? `/admin/campaigns/coupon-options?${cq}` : null);
   const [ordering, setOrdering] = useState<string | null>(null);
   const [joined, setJoined] = useState<string | null>(null);
 
@@ -203,8 +218,9 @@ export default function AdminCampaignsPage() {
     // الكوبون يُرسل حين يتغيّر وحده — كوبون أُوقف بعد ربطه لا يمنع تعديل الاسم
     if (!form.id || (v.couponId || null) !== form.couponId) body['couponId'] = v.couponId || null;
     void act.run(async () => {
-      if (form.id) await api(`/admin/campaigns/${form.id}`, { method: 'PATCH', body });
-      else await api('/admin/campaigns', { method: 'POST', body });
+      await sendForm(fe, formKeyOf, t('تعذّر حفظ الحملة.', "Couldn't save the campaign."), () =>
+        form.id ? api(`/admin/campaigns/${form.id}`, { method: 'PATCH', body }) : api('/admin/campaigns', { method: 'POST', body }),
+      );
       setForm(null);
       reload();
     }, form.id ? t('حُفظت الحملة.', 'Campaign saved.') : t('أُنشئت الحملة — رتّب منتجاتها الآن.', 'Campaign created — now arrange its products.'));
@@ -217,18 +233,21 @@ export default function AdminCampaignsPage() {
         reload();
       },
       c.isActive
-        ? t(`أُوقفت «${c.nameAr}» واختفت من الرئيسية.`, `“${c.nameAr}” paused and removed from the home page.`)
-        : t(`فُعِّلت «${c.nameAr}».`, `“${c.nameAr}” activated.`),
+        ? t(`أُوقفت «${c.nameAr}» واختفت من الرئيسية.`, `“${nameIn('en', c)}” paused and removed from the home page.`)
+        : t(`فُعِّلت «${c.nameAr}».`, `“${nameIn('en', c)}” activated.`),
     );
 
   const uploadPopupImage = (file: File) =>
     void act.run(async () => {
-      const r = await api<{ imageKey: string; imageUrl: string }>('/admin/popups/image', { method: 'POST', file });
-      setForm((f) => (f ? { ...f, v: { ...f.v, visitorImageKey: r.imageKey, visitorImageUrl: r.imageUrl } } : f));
+      const r = await sendFile(fe, 'visitorImage', () => api<{ imageKey: string; imageUrl: string }>('/admin/popups/image', { method: 'POST', file }));
+      setFormState((f) => (f ? { ...f, v: { ...f.v, visitorImageKey: r.imageKey, visitorImageUrl: r.imageUrl } } : f));
     }, t('رُفعت صورة النافذة.', 'Popup image uploaded.'));
 
   const formValid = form && form.v.nameAr.trim().length >= 3 && form.v.startsAt && form.v.endsAt && new Date(form.v.endsAt) > new Date(form.v.startsAt);
   const current = ordering ? list.items.find((c) => c.id === ordering) : null;
+  // النهاية قبل البداية: فحص حيّ تحت «تنتهي»
+  const backwards = !!form && !!form.v.startsAt && !!form.v.endsAt && new Date(form.v.endsAt) <= new Date(form.v.startsAt);
+  const err = (k: FormKey) => (k === 'endsAt' && backwards ? t('نهاية الحملة بعد بدايتها.', 'The campaign must end after it starts.') : fe.of(k));
 
   return (
     <div className="ac2-page">
@@ -289,32 +308,70 @@ export default function AdminCampaignsPage() {
           <div className="ac2-form">
             <label className="field ac2-form__wide">
               <span className="field__label">{t('اسم الحملة', 'Campaign name')}</span>
-              <ClearableInput className="field__control" maxLength={80} value={form.v.nameAr} onChange={(e) => setForm({ ...form, v: { ...form.v, nameAr: e.target.value } })} />
+              <ClearableInput
+                className="field__control"
+                maxLength={80}
+                value={form.v.nameAr}
+                onChange={(e) => setForm({ ...form, v: { ...form.v, nameAr: e.target.value } })}
+                {...invalidProps('camp-name', err('nameAr'))}
+              />
+              <FieldError id="camp-name" message={err('nameAr')} />
             </label>
             <label className="field ac2-form__wide">
               <span className="field__label">
                 {t('اسم الحملة بالإنجليزية', 'Campaign name in English')}
                 <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
               </span>
-              <ClearableInput className="field__control" dir="ltr" lang="en" maxLength={80} value={form.v.nameEn} onChange={(e) => setForm({ ...form, v: { ...form.v, nameEn: e.target.value } })} />
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={80}
+                value={form.v.nameEn}
+                onChange={(e) => setForm({ ...form, v: { ...form.v, nameEn: e.target.value } })}
+                {...invalidProps('camp-name-en', err('nameEn'))}
+              />
+              <FieldError id="camp-name-en" message={err('nameEn')} />
             </label>
             <label className="field">
               <span className="field__label">{t('الموضع', 'Spot')}</span>
-              <select className="field__control" value={form.v.placement} onChange={(e) => setForm({ ...form, v: { ...form.v, placement: e.target.value as Campaign['placement'] } })}>
+              <select
+                className="field__control"
+                value={form.v.placement}
+                onChange={(e) => setForm({ ...form, v: { ...form.v, placement: e.target.value as Campaign['placement'] } })}
+                {...invalidProps('camp-placement', err('placement'))}
+              >
                 {Object.entries(placements).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
                 ))}
               </select>
+              <FieldError id="camp-placement" message={err('placement')} />
             </label>
             <div className="field">
               <span className="field__label">{t('تبدأ', 'Starts')}</span>
-              <DateField withTime label={t('تبدأ', 'Starts')} value={form.v.startsAt} onChange={(v) => setForm({ ...form, v: { ...form.v, startsAt: v } })} />
+              <DateField
+                withTime
+                label={t('تبدأ', 'Starts')}
+                value={form.v.startsAt}
+                onChange={(v) => setForm({ ...form, v: { ...form.v, startsAt: v } })}
+                invalid={Boolean(err('startsAt'))}
+                describedBy="camp-starts-error"
+              />
+              <FieldError id="camp-starts" message={err('startsAt')} />
             </div>
             <div className="field">
               <span className="field__label">{t('تنتهي', 'Ends')}</span>
-              <DateField withTime label={t('تنتهي', 'Ends')} value={form.v.endsAt} onChange={(v) => setForm({ ...form, v: { ...form.v, endsAt: v } })} />
+              <DateField
+                withTime
+                label={t('تنتهي', 'Ends')}
+                value={form.v.endsAt}
+                onChange={(v) => setForm({ ...form, v: { ...form.v, endsAt: v } })}
+                invalid={Boolean(err('endsAt'))}
+                describedBy="camp-ends-error"
+              />
+              <FieldError id="camp-ends" message={err('endsAt')} />
             </div>
             <div className="field ac2-form__wide">
               <span className="field__label" id="campaign-coupon">
@@ -331,6 +388,7 @@ export default function AdminCampaignsPage() {
                 <select
                   className="field__control"
                   aria-labelledby="campaign-coupon"
+                  {...invalidProps('camp-coupon', err('couponId'))}
                   value={form.v.couponId}
                   onChange={(e) =>
                     setForm({
@@ -362,6 +420,9 @@ export default function AdminCampaignsPage() {
                   ))}
                 </select>
               </div>
+              {/* «هل تقصد…؟» حين لا كوبون مفعّل بالرمز (1 ديسمبر 2026) */}
+              <DidYouMean names={coupons.data?.didYouMean} locale={locale} onPick={setCouponSearch} />
+              <FieldError id="camp-coupon" message={err('couponId')} />
             </div>
           </div>
           <fieldset className="ac2-popups">
@@ -374,14 +435,27 @@ export default function AdminCampaignsPage() {
               <div className="ac2-form">
                 <label className="field">
                   <span className="field__label">{t('أين تظهر', 'Where it shows')}</span>
-                  <select className="field__control" value={form.v.visitorPlacement} onChange={(e) => setForm({ ...form, v: { ...form.v, visitorPlacement: e.target.value as 'home' | 'storefront' } })}>
+                  <select
+                    className="field__control"
+                    value={form.v.visitorPlacement}
+                    onChange={(e) => setForm({ ...form, v: { ...form.v, visitorPlacement: e.target.value as 'home' | 'storefront' } })}
+                    {...invalidProps('camp-visitor-placement', err('visitorPlacement'))}
+                  >
                     <option value="home">{t('الرئيسية وحدها', 'Home page only')}</option>
                     <option value="storefront">{t('كل صفحات المتجر العامة', 'Every public storefront page')}</option>
                   </select>
+                  <FieldError id="camp-visitor-placement" message={err('visitorPlacement')} />
                 </label>
                 <label className="field">
                   <span className="field__label">{t('صورة النافذة (اختيارية)', 'Popup image (optional)')}</span>
-                  <input type="file" accept="image/*" className="field__control" onChange={(e) => e.target.files?.[0] && uploadPopupImage(e.target.files[0])} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="field__control"
+                    onChange={(e) => e.target.files?.[0] && uploadPopupImage(e.target.files[0])}
+                    {...invalidProps('camp-visitor-image', err('visitorImage'))}
+                  />
+                  <FieldError id="camp-visitor-image" message={err('visitorImage')} />
                 </label>
                 {form.v.visitorImageUrl ? (
                   <div className="field ac2-form__wide">
@@ -413,11 +487,6 @@ export default function AdminCampaignsPage() {
               </p>
             ) : null}
           </fieldset>
-          {form.v.startsAt && form.v.endsAt && new Date(form.v.endsAt) <= new Date(form.v.startsAt) ? (
-            <p className="field__error" role="alert">
-              {t('نهاية الحملة بعد بدايتها.', 'The campaign must end after it starts.')}
-            </p>
-          ) : null}
           <div className="ac2-form__actions">
             <button type="button" className="btn btn--primary" disabled={act.busy || !formValid} onClick={save}>
               {form.id ? t('احفظ التعديل', 'Save changes') : t('أنشئ الحملة', 'Create campaign')}
@@ -433,7 +502,7 @@ export default function AdminCampaignsPage() {
       {joined ? <ParticipantsPanel key={joined} id={joined} campaign={list.items.find((c) => c.id === joined) ?? null} onClose={() => setJoined(null)} /> : null}
 
       {shown.length === 0 ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setQ} />}
           icon="chart"
           title={none ? t('لا حملات بعد', 'No campaigns yet') : t('لا حملات بهذه التصفية', 'No campaigns match this filter')}
           actions={
@@ -475,7 +544,7 @@ export default function AdminCampaignsPage() {
                   <tr key={c.id} data-tone={ordering === c.id ? 'selected' : c.status === 'ended' ? 'muted' : undefined}>
                     <td>
                       <span className="ac2-cell">
-                        <span className="ac2-cell__main">{c.nameAr}</span>
+                        <span className="ac2-cell__main">{nameIn(locale, c)}</span>
                         <span className="ac2-cell__sub">{productsLabel(c.productCount, locale)}</span>
                         {c.visitorPopup || c.inviteVendors ? (
                           <span className="ac2-cell__sub">
@@ -506,7 +575,7 @@ export default function AdminCampaignsPage() {
                     </td>
                     <td className="end" data-label="">
                       <span className="ac2-actions">
-                        <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => openEdit(c)} aria-label={t(`حرّر ${c.nameAr}`, `Edit ${c.nameAr}`)}>
+                        <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => openEdit(c)} aria-label={t(`حرّر ${c.nameAr}`, `Edit ${nameIn('en', c)}`)}>
                           {t('حرّر', 'Edit')}
                         </button>
                         {c.status !== 'ended' ? (
@@ -515,7 +584,7 @@ export default function AdminCampaignsPage() {
                             className="btn btn--secondary btn--sm"
                             disabled={act.busy}
                             onClick={() => toggle(c)}
-                            aria-label={t(`${c.isActive ? 'أوقف' : 'فعّل'} ${c.nameAr}`, `${c.isActive ? 'Pause' : 'Activate'} ${c.nameAr}`)}
+                            aria-label={t(`${c.isActive ? 'أوقف' : 'فعّل'} ${c.nameAr}`, `${c.isActive ? 'Pause' : 'Activate'} ${nameIn('en', c)}`)}
                           >
                             {c.isActive ? t('أوقف', 'Pause') : t('فعّل', 'Activate')}
                           </button>
@@ -526,7 +595,7 @@ export default function AdminCampaignsPage() {
                             className="btn btn--secondary btn--sm"
                             aria-expanded={joined === c.id}
                             onClick={() => (setForm(null), setOrdering(null), setJoined(joined === c.id ? null : c.id))}
-                            aria-label={t(`المتاجر المشاركة في ${c.nameAr}`, `Shops taking part in ${c.nameAr}`)}
+                            aria-label={t(`المتاجر المشاركة في ${c.nameAr}`, `Shops taking part in ${nameIn('en', c)}`)}
                           >
                             {t(`المشاركون (${c.participants})`, `Participants (${c.participants})`)}
                           </button>
@@ -536,7 +605,7 @@ export default function AdminCampaignsPage() {
                           className="btn btn--primary btn--sm"
                           aria-expanded={ordering === c.id}
                           onClick={() => (setForm(null), setJoined(null), setOrdering(ordering === c.id ? null : c.id))}
-                          aria-label={t(`رتّب منتجات ${c.nameAr}`, `Arrange products of ${c.nameAr}`)}
+                          aria-label={t(`رتّب منتجات ${c.nameAr}`, `Arrange products of ${nameIn('en', c)}`)}
                         >
                           {t('رتّب المنتجات', 'Arrange products')}
                         </button>
@@ -613,7 +682,7 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
     <section className="card card--flush" aria-labelledby="ac2-order-title">
       <header className="card__head ac2-order__head">
         <h2 id="ac2-order-title" className="ac2-title">
-          {t(`منتجات «${campaign.nameAr}»`, `Products in “${campaign.nameAr}”`)}
+          {t(`منتجات «${campaign.nameAr}»`, `Products in “${nameIn('en', campaign)}”`)}
         </h2>
         <span className="ac2-hint">
           {t(`بالترتيب الظاهر في الرئيسية — حتى ${MAX} منتجاً منشوراً.`, `In the order shown on the home page — up to ${MAX} published products.`)}
@@ -752,7 +821,7 @@ function ParticipantsPanel({ id, campaign, onClose }: { id: string; campaign: Ca
   const t = useT();
   const locale = useLocale();
   const list = useAdminList<Participant>(`/admin/campaigns/${id}/participants`, (p) => p.coupon.id);
-  const name = campaign?.nameAr ?? '';
+  const name = campaign ? nameIn(locale, campaign) : '';
   return (
     <section className="card card--flush" aria-labelledby="ac2-joined-title">
       <header className="card__head ac2-order__head">

@@ -1,5 +1,5 @@
 import { minorUnitDigits } from '@/lib/money';
-import { del, fail, get, patch, post, put, registeredRoutes, textFile, type MockRequest } from '../core';
+import { del, fail, failField, get, patch, post, put, registeredRoutes, textFile, type MockRequest } from '../core';
 import { categoryById, customerById, imageUrls, matches, optionsOf, paginate, price, productById, shopById, upload, variantLabel, variantOf } from '../helpers';
 import { demoToken } from '../role';
 import { db, newId, nowIso, save } from '../store';
@@ -366,7 +366,7 @@ get('/vendor/categories', () => ownCategories().map(categoryView));
 
 post('/vendor/categories', (req) => {
   const nameAr = str(req.body?.['nameAr']).trim();
-  if (!nameAr) return fail(400, tr(req.lang, 'اكتب اسم الفئة.', 'Enter the category name.'));
+  if (!nameAr) return failField(400, tr(req.lang, 'اكتب اسم الفئة.', 'Enter the category name.'), 'nameAr');
   const list = ownCategories();
   const c = { id: newId(), vendorId: DEMO_SHOP_ID, nameAr, nameEn: str(req.body?.['nameEn']).trim(), position: list.length };
   db().categories.push(c);
@@ -1177,7 +1177,7 @@ function couponView(c: VendorCouponRec) {
     isActive: c.isActive,
     editable: c.usedCount === 0 && c.isActive,
     state: couponState(c),
-    campaign: camp ? { id: camp.id, nameAr: camp.nameAr, startsAt: camp.startsAt, endsAt: camp.endsAt } : null,
+    campaign: camp ? { id: camp.id, nameAr: camp.nameAr, nameEn: camp.nameEn ?? null, startsAt: camp.startsAt, endsAt: camp.endsAt } : null,
   };
 }
 
@@ -1280,6 +1280,8 @@ const popupView = (p: VendorPopupRec) => ({
   id: p.id,
   titleAr: p.titleAr,
   bodyAr: p.bodyAr,
+  titleEn: p.titleEn ?? null,
+  bodyEn: p.bodyEn ?? null,
   imageKey: p.imageKey,
   imageUrl: p.imageUrl,
   thumbUrl: p.imageUrl,
@@ -1300,6 +1302,8 @@ const popupView = (p: VendorPopupRec) => ({
 function writePopup(p: VendorPopupRec, b: Record<string, unknown>): void {
   if (str(b['titleAr']).trim()) p.titleAr = str(b['titleAr']).trim();
   p.bodyAr = strOrNull(b['bodyAr']);
+  p.titleEn = strOrNull(b['titleEn']);
+  p.bodyEn = strOrNull(b['bodyEn']);
   const key = strOrNull(b['imageKey']);
   if (key !== p.imageKey) {
     p.imageKey = key;
@@ -1334,7 +1338,7 @@ get('/vendor/popups/options', (req) => {
   return {
     products: ownProducts()
       .filter((p) => p.status === 'active' && matches(q, p.nameAr, p.nameEn))
-      .map((p) => ({ id: p.id, nameAr: p.nameAr, slug: p.slug })),
+      .map((p) => ({ id: p.id, nameAr: p.nameAr, nameEn: p.nameEn || null, slug: p.slug })),
     categories: ownCategories().map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn || null })),
     coupons: db()
       .vendorCoupons.filter((c) => ['active', 'scheduled', 'ending'].includes(couponState(c)))
@@ -1401,7 +1405,7 @@ post('/vendor/popups', (req) => {
     createdAt: nowIso(),
   };
   writePopup(p, req.body ?? {});
-  if (!p.titleAr) return fail(400, tr(req.lang, 'اكتب عنوان النافذة.', 'Enter the popup title.'));
+  if (!p.titleAr) return failField(400, tr(req.lang, 'اكتب عنوان النافذة.', 'Enter the popup title.'), 'titleAr');
   onlyActive(p);
   db().vendorPopups.push(p);
   save();
@@ -1506,9 +1510,9 @@ get('/vendor/finance/payouts', (req) => {
 post('/vendor/finance/payouts', (req) => {
   const amount = Number(str(req.body?.['amountMinorUnits']));
   const { available } = balances();
-  if (!Number.isFinite(amount) || amount <= 0) return fail(400, tr(req.lang, 'اكتب مبلغاً صحيحاً.', 'Enter a valid amount.'));
-  if (amount < 10_000) return fail(400, tr(req.lang, `الحدّ الأدنى للسحب ${money(10_000).formatted}.`, `The minimum payout is ${money(10_000, 'en').formatted}.`));
-  if (amount > available) return fail(400, tr(req.lang, `المبلغ أكبر من المتاح (${money(available).formatted}).`, `The amount exceeds your available balance (${money(available, 'en').formatted}).`));
+  if (!Number.isFinite(amount) || amount <= 0) return failField(400, tr(req.lang, 'اكتب مبلغاً صحيحاً.', 'Enter a valid amount.'), 'amountMinorUnits');
+  if (amount < 10_000) return failField(400, tr(req.lang, `الحدّ الأدنى للسحب ${money(10_000).formatted}.`, `The minimum payout is ${money(10_000, 'en').formatted}.`), 'amountMinorUnits');
+  if (amount > available) return failField(400, tr(req.lang, `المبلغ أكبر من المتاح (${money(available).formatted}).`, `The amount exceeds your available balance (${money(available, 'en').formatted}).`), 'amountMinorUnits');
   const bank = db().vendorBanks.find((b) => b.isDefault && !b.archived) ?? db().vendorBanks[0];
   const p = { id: newId(), amountMinor: amount, status: 'requested' as const, requestedAt: nowIso(), paidAt: null, transferReference: null, rejectReason: null, bankId: bank?.id ?? '' };
   db().vendorPayouts.push(p);
@@ -1523,9 +1527,9 @@ get('/vendor/finance/commission', () => {
 
 post('/vendor/finance/commission-code', (req) => {
   const code = str(req.body?.['code']).trim().toUpperCase();
-  if (!code) return fail(400, tr(req.lang, 'اكتب الرمز.', 'Enter the code.'));
+  if (!code) return failField(400, tr(req.lang, 'اكتب الرمز.', 'Enter the code.'), 'code');
   if (code !== 'BASTA2' && code !== 'WELCOME3') {
-    return fail(400, tr(req.lang, 'الرمز غير صحيح أو انتهت مدّته. جرّب BASTA2 في نسخة العرض.', 'The code is invalid or has expired. Try BASTA2 in the demo.'));
+    return failField(400, tr(req.lang, 'الرمز غير صحيح أو انتهت مدّته. جرّب BASTA2 في نسخة العرض.', 'The code is invalid or has expired. Try BASTA2 in the demo.'), 'code');
   }
   const c = db().vendorCommission;
   c.discount = { code, pointsBps: code === 'BASTA2' ? 200 : 300, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() };

@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { AdminHeader, Empty, Feedback, Loading, MoreButton, SearchBox, SortButton, Tabs } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Empty, Feedback, FieldError, Loading, MoreButton, SearchBox, SortButton, Tabs, invalidProps, sendForm } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { TextArea } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { DISPUTES, counted } from '@/lib/arabic-count';
 import { localized, nameIn } from '@/lib/i18n';
@@ -81,7 +83,7 @@ export default function AdminDisputesPage() {
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
         search.trim() ? (
-          <Empty
+          <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
             icon="search"
             title={t('لا نزاعات بهذا البحث', 'No disputes match this search')}
             actions={
@@ -142,12 +144,17 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
   const [body, setBody] = useState('');
   const [resolution, setResolution] = useState('');
   const [outcome, setOutcome] = useState<'customer' | 'vendor' | null>(null);
+  // نموذجان مستقلّان: رسالة للطرفين، والقرار
+  const msgFe = useFieldErrors<'body'>();
+  const decisionFe = useFieldErrors<'outcome' | 'resolution'>();
   if (!data) return <Loading error={error} inline />;
   const open = data.status === 'open' || data.status === 'escalated';
 
   const resolve = (to: 'customer' | 'vendor') =>
     act.run(async () => {
-      await api(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { outcome: to, resolution } });
+      await sendForm(decisionFe, ['outcome', 'resolution'], t('تعذّر إصدار القرار.', "Couldn't issue the decision."), () =>
+        api(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { outcome: to, resolution } }),
+      );
       reload();
       onChange();
     }, t('حُسم النزاع وفُكّ تجميد الرصيد.', 'Dispute resolved and the balance unfrozen.'));
@@ -198,14 +205,22 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
           </ol>
           {open ? (
             <div className="card__foot ao-reply">
-              <TextArea label={t('رسالة للطرفين', 'Message to both parties')} value={body} onChange={(e) => setBody(e.target.value)} rows={2} />
+              <TextArea
+                label={t('رسالة للطرفين', 'Message to both parties')}
+                value={body}
+                onChange={(e) => (msgFe.clear('body'), setBody(e.target.value))}
+                rows={2}
+                error={msgFe.of('body')}
+              />
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
                 disabled={act.busy || !body.trim()}
                 onClick={() =>
                   void act.run(async () => {
-                    await api(`/admin/disputes/${id}/messages`, { method: 'POST', body: { body } });
+                    await sendForm(msgFe, ['body'], t('تعذّر إرسال الرسالة.', "Couldn't send the message."), () =>
+                      api(`/admin/disputes/${id}/messages`, { method: 'POST', body: { body } }),
+                    );
                     setBody('');
                     reload();
                     // وعدّاد رسائله في القائمة — كان يبقى «2 رسالة» حتى تحديث الصفحة (ADM-066، 31 أكتوبر 2026)
@@ -230,10 +245,10 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
           ) : null}
           {open ? (
             <>
-              <fieldset className="ao-options">
+              <fieldset className="ao-options" {...invalidProps(`outcome-${id}`, decisionFe.of('outcome'))}>
                 <legend className="visually-hidden">{t('لصالح من', 'In whose favor')}</legend>
                 <label className="ao-option">
-                  <input type="radio" name={`outcome-${id}`} checked={outcome === 'customer'} onChange={() => setOutcome('customer')} />
+                  <input type="radio" name={`outcome-${id}`} checked={outcome === 'customer'} onChange={() => (decisionFe.clear('outcome'), setOutcome('customer'))} />
                   <span className="ao-option__text">
                     <span className="ao-option__label">{t('لصالح المشتري', 'For the buyer')}</span>
                     {/* الردّ آلي مع القرار (refundForDispute) — كان التلميح يدعو لردّ يدوي ثانٍ (J-06، ADM-070) */}
@@ -246,19 +261,21 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
                   </span>
                 </label>
                 <label className="ao-option">
-                  <input type="radio" name={`outcome-${id}`} checked={outcome === 'vendor'} onChange={() => setOutcome('vendor')} />
+                  <input type="radio" name={`outcome-${id}`} checked={outcome === 'vendor'} onChange={() => (decisionFe.clear('outcome'), setOutcome('vendor'))} />
                   <span className="ao-option__text">
                     <span className="ao-option__label">{t('لصالح المتجر', 'For the shop')}</span>
                     <span className="ao-option__hint">{t('يُفكّ تجميد الرصيد للمتجر.', 'The balance is unfrozen for the shop.')}</span>
                   </span>
                 </label>
               </fieldset>
+              <FieldError id={`outcome-${id}`} message={decisionFe.of('outcome')} />
               <TextArea
                 label={t('سبب القرار — يظهر للطرفين', 'Reason for the decision — shown to both parties')}
                 placeholder={t('اكتب سبباً واضحاً يفهمه الطرفان.', 'Write a clear reason both parties can understand.')}
                 value={resolution}
-                onChange={(e) => setResolution(e.target.value)}
+                onChange={(e) => (decisionFe.clear('resolution'), setResolution(e.target.value))}
                 rows={3}
+                error={decisionFe.of('resolution')}
               />
               <button
                 type="button"

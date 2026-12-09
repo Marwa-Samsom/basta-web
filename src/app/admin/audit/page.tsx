@@ -2,6 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Loading, MoreButton, SearchBox, SortButton } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -386,7 +387,7 @@ function AuditInner() {
       {!data ? (
         <Loading error={error} forbidden={forbidden} />
       ) : data.items.length === 0 ? (
-        <EmptyState icon="shield" title={filtered ? t('لا سجلّات بهذه التصفية', 'No entries match this filter') : t('لا سجلّات بعد', 'No entries yet')}>
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setActor} />} icon="shield" title={filtered ? t('لا سجلّات بهذه التصفية', 'No entries match this filter') : t('لا سجلّات بعد', 'No entries yet')}>
           {filtered ? t('جرّب تصفية أخرى أو ابحث بكلمة أخرى.', 'Try another filter or search for another word.') : t('تظهر السطور هنا بمجرّد وجود نشاط.', 'Entries appear here as soon as there is activity.')}
         </EmptyState>
       ) : (

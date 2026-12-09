@@ -105,6 +105,7 @@ export interface VendorCouponRec {
 export interface VendorCampaign {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   startsAt: string;
   endsAt: string;
 }
@@ -113,6 +114,9 @@ export interface VendorPopupRec {
   id: string;
   titleAr: string;
   bodyAr: string | null;
+  /** العنوان والنصّ بالإنجليزية — بلاهما يرى الزائر الإنجليزي العربي */
+  titleEn?: string | null;
+  bodyEn?: string | null;
   imageKey: string | null;
   imageUrl: string | null;
   ctaKind: 'product' | 'category' | 'coupon' | null;
@@ -437,14 +441,16 @@ export function seedVendor(): VendorSlice {
       { id: id(35, 5), code: 'OPENING', type: 'fixed', valueBps: null, valueMinorUnits: '3000', maxDiscountMinorUnits: null, minOrderMinorUnits: '15000', usageLimitTotal: 30, usageLimitPerUser: 1, usedCount: 12, startsAt: daysAgo(120), endsAt: daysAhead(60), isActive: false, campaignId: null, createdAt: daysAgo(121) },
     ],
     vendorCampaigns: [
-      { id: id(36, 1), nameAr: 'تخفيضات الشتاء', startsAt: daysAgo(2), endsAt: daysAhead(20) },
-      { id: id(36, 2), nameAr: 'هدايا العيد', startsAt: daysAhead(10), endsAt: daysAhead(30) },
+      { id: id(36, 1), nameAr: 'تخفيضات الشتاء', nameEn: 'Winter sale', startsAt: daysAgo(2), endsAt: daysAhead(20) },
+      { id: id(36, 2), nameAr: 'هدايا العيد', nameEn: 'Eid gifts', startsAt: daysAhead(10), endsAt: daysAhead(30) },
     ],
     vendorPopups: [
       {
         id: id(37, 1),
         titleAr: 'خصم 10% على كل الفخار',
         bodyAr: 'استعمل الكوبون POTTERY10 على طلب من 20 ديناراً فأكثر.',
+        titleEn: '10% off all pottery',
+        bodyEn: 'Use coupon POTTERY10 on orders of 20 JOD or more.',
         imageKey: 'popups/winter',
         imageUrl: '/uploads/popups/winter/full.webp',
         ctaKind: 'coupon',
@@ -464,6 +470,8 @@ export function seedVendor(): VendorSlice {
         id: id(37, 2),
         titleAr: 'تشكيلة الأكواب الجديدة',
         bodyAr: 'أكواب قهوة فخارية بثلاثة ألوان.',
+        titleEn: 'The new mug collection',
+        bodyEn: 'Clay coffee mugs in three colors.',
         imageKey: null,
         imageUrl: null,
         ctaKind: 'product',

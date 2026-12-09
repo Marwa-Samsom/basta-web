@@ -8,6 +8,7 @@ import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { TextInput } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { internalPath, withNext } from '@/lib/safe-path';
 import { RESET_EMAIL_KEY } from '../reset/new-password-field';
 
@@ -25,15 +26,23 @@ function ForgotForm() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // صيغة البريد تحت خانته؛ والشريط لما لا يخصّها — انقطاع الاتصال، كثرة المحاولات (1 ديسمبر 2026)
+  const fe = useFieldErrors<'email'>();
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
-    if (!/.+@.+\..+/.test(email.trim())) {
-      setError(t('اكتب بريداً صحيحاً بالشكل name@example.com', 'Enter a valid email like name@example.com'));
+    setError(null);
+    if (
+      fe.replace({
+        email: /.+@.+\..+/.test(email.trim())
+          ? ''
+          : t('اكتب بريداً صحيحاً بالشكل name@example.com', 'Enter a valid email like name@example.com'),
+      })
+    ) {
+      fe.focusFirst();
       return;
     }
     setBusy(true);
-    setError(null);
     try {
       const r = await api<{ message: string }>('/auth/password/forgot', {
         method: 'POST',
@@ -47,7 +56,8 @@ function ForgotForm() {
       }
       setSent(r.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر الإرسال. حاول مرة أخرى.', "Couldn't send. Please try again."));
+      setError(fe.fromApi(err, ['email'], t('تعذّر الإرسال. حاول مرة أخرى.', "Couldn't send. Please try again.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -86,6 +96,12 @@ function ForgotForm() {
           </section>
         ) : (
           <form className="ac-auth__card" onSubmit={submit} noValidate>
+            {error ? (
+              <div className="alert alert--danger ac-note" role="alert">
+                <Icon name="alert" size={16} />
+                <span>{error}</span>
+              </div>
+            ) : null}
             <TextInput
               label={t('البريد الإلكتروني', 'Email')}
               type="email"
@@ -94,10 +110,10 @@ function ForgotForm() {
               dir="ltr"
               required
               value={email}
-              error={error}
+              error={fe.of('email')}
               onChange={(e) => {
                 setEmail(e.target.value);
-                setError(null);
+                fe.clear('email');
               }}
             />
             <button className="btn btn--primary btn--block ac-auth__cta" type="submit" disabled={busy}>

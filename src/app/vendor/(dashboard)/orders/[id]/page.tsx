@@ -28,6 +28,7 @@ import { regionName } from '@/lib/places';
 import { localized } from '@/lib/i18n';
 import { useLocale, useT } from '@/components/locale';
 import { useReturnTick } from '@/lib/fresh';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface VendorDetail extends SubOrderView {
   orderNumber: string;
@@ -89,6 +90,8 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [asking, setAsking] = useState<'reject' | 'deny' | null>(null);
+  /** خانة السبب (رفض الطلب أو الإرجاع) ورقم التتبّع — رفض الخادم لأيٍّ منهما تحتها */
+  const fe = useFieldErrors<'reason' | 'tracking'>();
   /**
    * فتح خانة السبب أو «تراجع» عنها يبدأها فارغة. كان «تراجع» يُبقي ما كُتب، فوصل المشتري «مكسو«…»»:
    * كلمة تُركت ثم سبب كُتب بعدها (VOPS-044، 29 أكتوبر 2026) — والخانة نفسها لرفض الطلب ورفض الإرجاع
@@ -96,6 +99,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
   const ask = (which: 'reject' | 'deny' | null) => {
     setAsking(which);
     setReason('');
+    fe.clear('reason');
   };
   const [tracking, setTracking] = useState('');
   const [carrier, setCarrier] = useState('self');
@@ -144,8 +148,10 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
       setError(null);
       setAsking(null);
       setReason('');
+      fe.reset();
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['reason', 'tracking'], t('تعذّر تنفيذ الإجراء.', "Couldn't complete the action.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -157,8 +163,11 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
       setOrder(await api<VendorDetail>(`/vendor/orders/${id}/return/deny`, { method: 'POST', body: { reason } }));
       setAsking(null);
       setReason('');
+      setError(null);
+      fe.reset();
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['reason'], t('تعذّر رفض الإرجاع.', "Couldn't reject the return.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -171,6 +180,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
       setWaybill(w);
       setTracking(w.trackingNumber);
       setCarrier(w.carrierCode);
+      fe.clear('tracking');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -261,7 +271,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                 <span className="vm-field__label">{t('سبب المشتري', 'Buyer’s reason')}</span>
                 <p className="vm-field__text">
                   {returnReasons[openReturn.reasonCode] ?? openReturn.reasonCode}
-                  {openReturn.description ? <> — «{openReturn.description}»</> : null}
+                  {openReturn.description ? <> — {t('«', '“')}{openReturn.description}{t('»', '”')}</> : null}
                 </p>
               </div>
               <div className="vm-field">
@@ -301,8 +311,12 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                 <div className="vm-subpanel">
                   <TextArea
                     label={t('سبب رفض الإرجاع — يُعرض للمشتري', 'Reason for rejecting the return — shown to the buyer')}
+                    error={fe.of('reason')}
                     value={reason}
-                    onChange={(e) => setReason(e.target.value)}
+                    onChange={(e) => {
+                      setReason(e.target.value);
+                      fe.clear('reason');
+                    }}
                     rows={3}
                   />
                   <div className="row">
@@ -421,7 +435,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                           {t('المنفّذ:', 'By:')} {h.actorRole ? roleLabel[h.actorRole] ?? h.actorRole : t('آلي', 'Automatic')}
                         </span>
                       </span>
-                      {h.reason ? <span className="vm-timeline__note">«{historyReason(h, locale)}»</span> : null}
+                      {h.reason ? <span className="vm-timeline__note">{t('«', '“')}{historyReason(h, locale)}{t('»', '”')}</span> : null}
                     </span>
                   </li>
                 );
@@ -518,8 +532,12 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
               <div className="vm-subpanel">
                 <TextArea
                   label={t('سبب الرفض — يُعرض للمشتري كما تكتبه', 'Reason for rejection — shown to the buyer as you write it')}
+                  error={fe.of('reason')}
                   value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                    fe.clear('reason');
+                  }}
                   rows={3}
                 />
                 <div className="row">
@@ -561,8 +579,12 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                 <TextInput
                   label={hasCarrier ? t('رقم التتبّع', 'Tracking number') : t('مرجع التوصيل', 'Delivery reference')}
                   className="field__control vm-mono"
+                  error={fe.of('tracking')}
                   value={tracking}
-                  onChange={(e) => setTracking(e.target.value)}
+                  onChange={(e) => {
+                    setTracking(e.target.value);
+                    fe.clear('tracking');
+                  }}
                   dir="ltr"
                 />
                 <button

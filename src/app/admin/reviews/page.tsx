@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Feedback, Loading, MoreButton, ReasonButton, SearchBox, SortButton, Tabs } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -75,7 +76,7 @@ export default function AdminReviewsPage() {
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
         search.trim() ? (
-          <Empty
+          <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
             icon="search"
             title={t('لا تقييمات بهذا البحث', 'No reviews match this search')}
             actions={

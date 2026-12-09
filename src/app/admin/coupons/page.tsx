@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
@@ -144,7 +145,7 @@ export default function AdminCouponsPage() {
       <Feedback error={act.error} notice={act.notice} />
 
       {list.items.length === 0 ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setQ} />}
           icon="star"
           title={none ? t('لا كوبونات بعد', 'No coupons yet') : t('لا كوبونات بهذه التصفية', 'No coupons match this filter')}
           actions={

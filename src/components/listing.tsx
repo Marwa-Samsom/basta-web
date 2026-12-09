@@ -170,6 +170,7 @@ export function Listing({
   title,
   crumbs,
   subcats,
+  shops,
   empty,
   locale = 'ar',
 }: {
@@ -182,6 +183,8 @@ export function Listing({
   crumbs: React.ReactNode;
   /** رقائق الفروع تحت العنوان (ST-03) */
   subcats?: React.ReactNode;
+  /** متاجر يطابق اسمها البحث — فوق المنتجات (5 ديسمبر 2026) */
+  shops?: React.ReactNode;
   empty: React.ReactNode;
   locale?: Locale;
 }) {
@@ -254,6 +257,7 @@ export function Listing({
       </div>
 
       {subcats}
+      {shops}
 
       {applied.length > 0 ? (
         <div className="sd-applied">

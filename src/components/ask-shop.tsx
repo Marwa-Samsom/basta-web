@@ -8,6 +8,7 @@ import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
 import { Alert } from '@/components/ui';
 import { api, session, subscribeSession } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 
 /** حدود نافذة السؤال — أضيق من حدّ الرسالة (1000): سؤال لا رسالة طويلة */
 const ASK_MIN = 10;
@@ -59,6 +60,8 @@ export function AskShop({
   const titleId = useId();
   const fieldId = useId();
   const hintId = useId();
+  // رفض الخادم للنصّ (قصير، طويل) تحت الخانة مكان التلميح؛ والشريط لما سواه (1 ديسمبر 2026)
+  const fe = useFieldErrors<'body'>();
 
   useEffect(() => {
     const el = dialog.current;
@@ -73,6 +76,7 @@ export function AskShop({
 
   function show(): void {
     setError(null);
+    fe.reset();
     setSentId(null);
     setOpen(true);
   }
@@ -90,7 +94,7 @@ export function AskShop({
     : ok
       ? t('يُرسل السؤال إلى المتجر ويظهر ردّه في رسائلك.', 'The question goes to the shop, and its reply appears in your messages.')
       : t('اكتب سؤالاً من عشرة أحرف على الأقل.', 'Write a question of at least ten characters.');
-  const tone = ok ? 'ok' : text.length ? 'bad' : 'muted';
+  const tone = fe.has('body') ? 'bad' : ok ? 'ok' : text.length ? 'bad' : 'muted';
 
   async function submit(): Promise<void> {
     if (!ok || busy) return;
@@ -100,8 +104,10 @@ export function AskShop({
       const r = await api<{ id: string }>('/me/conversations', { method: 'POST', body: { ...context, body: text.trim() } });
       setSentId(r.id);
       setText('');
+      fe.reset();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('تعذّر إرسال السؤال.', "Couldn't send the question."));
+      setError(fe.fromApi(e, ['body'], t('تعذّر إرسال السؤال.', "Couldn't send the question.")));
+      fe.focusFirst(dialog.current);
     } finally {
       setBusy(false);
     }
@@ -203,12 +209,21 @@ export function AskShop({
                   }
                   value={text}
                   aria-describedby={hintId}
-                  aria-invalid={tooShort}
-                  onChange={(e) => setText(e.target.value.slice(0, ASK_MAX))}
+                  aria-invalid={tooShort || fe.has('body')}
+                  onChange={(e) => {
+                    fe.clear('body');
+                    setText(e.target.value.slice(0, ASK_MAX));
+                  }}
                 />
                 <span className="ms-ask__hint">
-                  <span id={hintId} className="ms-ask__msg" data-tone={tone} aria-live="polite">
-                    {hint}
+                  <span
+                    id={hintId}
+                    className={fe.has('body') ? 'ms-ask__msg field__error' : 'ms-ask__msg'}
+                    data-tone={tone}
+                    aria-live="polite"
+                    role={fe.has('body') ? 'alert' : undefined}
+                  >
+                    {fe.of('body') ?? hint}
                   </span>
                   <span className="ms-ask__count num" data-near={text.length > ASK_MAX - 40} aria-hidden>
                     {text.length} / {ASK_MAX}

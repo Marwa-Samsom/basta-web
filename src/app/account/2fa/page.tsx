@@ -11,6 +11,7 @@ import { RecoveryCodes } from '@/components/recovery-codes';
 import { Alert, ClearableInput, Field, Spinner, TextInput } from '@/components/ui';
 import { api, ApiError, session } from '@/lib/api';
 import { internalPath } from '@/lib/safe-path';
+import { useFieldErrors } from '@/lib/field-errors';
 
 const still = () => () => undefined;
 
@@ -44,6 +45,9 @@ export default function TwoFactorSetupPage() {
   /** تغيير الجهاز على تحقق مفعَّل: إثبات الجهاز الحالي قبل أي مفتاح جديد */
   const [rotating, setRotating] = useState(false);
   const [proof, setProof] = useState({ password: '', code: '' });
+  // خطأ كل خانة تحتها (1 ديسمبر 2026): إثبات الجهاز الحالي، ثم رمز الجهاز الجديد
+  const proofFe = useFieldErrors<'password' | 'code'>();
+  const tokenFe = useFieldErrors<'token'>();
   /** العودة لغير الإدارة: الحساب افتراضياً، أو إعدادات البائع إن جاء منها */
   const back = useSyncExternalStore(still, backFromUrl, () => '/account');
   /**
@@ -86,11 +90,15 @@ export default function TwoFactorSetupPage() {
         body: { password: proof.password, code: proof.code.trim() },
       });
       setProof({ password: '', code: '' });
+      proofFe.reset();
       setRotating(true);
       setAlreadyOn(false);
       setSetup(s);
     } catch (e) {
-      setError((e as Error).message);
+      // كلٌّ تحت خانته (1 ديسمبر 2026): الخادم يسمّي الحقل — كلمة مرور خاطئة تحت «كلمة المرور»، ورمز خاطئ تحت الرمز.
+      // كانت كلمة المرور الخاطئة تظهر تحت خانة الرمز فيُظنّ الرمز هو الخطأ
+      setError(proofFe.fromApi(e, ['password', 'code'], t('تعذّر التحقّق من الجهاز الحالي.', "Couldn't verify your current device.")));
+      proofFe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -105,8 +113,16 @@ export default function TwoFactorSetupPage() {
         body: { token: code.trim() },
       });
       setCodes(res.recoveryCodes);
+      tokenFe.reset();
     } catch (e) {
-      setError((e as Error).message);
+      // الخانة الوحيدة هنا رمز التطبيق: رفضه (403 «الرمز غير صحيح») سببه الخانة نفسها فيبقى تحتها
+      if (e instanceof ApiError && e.status === 403) {
+        tokenFe.replace({ token: e.message });
+        setError(null);
+      } else {
+        setError(tokenFe.fromApi(e, ['token'], t('تعذّر تأكيد الرمز.', "Couldn't confirm the code.")));
+      }
+      tokenFe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -155,6 +171,7 @@ export default function TwoFactorSetupPage() {
                 "To move it to a new phone, confirm it's your account with your password and a code from your current device. Your current device keeps working until you confirm the new one.",
               )}
             </Alert>
+            {error ? <Alert tone="danger">{error}</Alert> : null}
             <TextInput
               label={t('كلمة المرور', 'Password')}
               type="password"
@@ -162,7 +179,11 @@ export default function TwoFactorSetupPage() {
               dir="ltr"
               required
               value={proof.password}
-              onChange={(e) => setProof((p) => ({ ...p, password: e.target.value }))}
+              error={proofFe.of('password')}
+              onChange={(e) => {
+                proofFe.clear('password');
+                setProof((p) => ({ ...p, password: e.target.value }));
+              }}
             />
             <TextInput
               label={t('رمز من الجهاز الحالي أو رمز استعادة', 'Code from your current device, or a recovery code')}
@@ -173,8 +194,11 @@ export default function TwoFactorSetupPage() {
               maxLength={11}
               required
               value={proof.code}
-              onChange={(e) => setProof((p) => ({ ...p, code: e.target.value }))}
-              error={error}
+              onChange={(e) => {
+                proofFe.clear('code');
+                setProof((p) => ({ ...p, code: e.target.value }));
+              }}
+              error={proofFe.of('code')}
             />
             <button
               type="submit"
@@ -277,7 +301,8 @@ export default function TwoFactorSetupPage() {
                   />
                 </div>
 
-                <Field label={t('أكّد بالرمز من التطبيق (ستة أرقام)', 'Confirm with the code from the app (six digits)')} error={error}>
+                {error ? <Alert tone="danger">{error}</Alert> : null}
+                <Field label={t('أكّد بالرمز من التطبيق (ستة أرقام)', 'Confirm with the code from the app (six digits)')} error={tokenFe.of('token')}>
                   {(props) => (
                     <div className="ac-inline">
                       <ClearableInput
@@ -288,7 +313,10 @@ export default function TwoFactorSetupPage() {
                         placeholder="000000"
                         maxLength={6}
                         value={code}
-                        onChange={(e) => setCode(digitsOnly(e.target.value))}
+                        onChange={(e) => {
+                          tokenFe.clear('token');
+                          setCode(digitsOnly(e.target.value));
+                        }}
                         {...props}
                       />
                       <button

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { Alert, StatusBadge, TextInput, type Blocker } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { CURRENCIES, useOnboarding, type Onboarding, type OnboardingDocument } from '@/lib/vendor';
@@ -233,7 +234,8 @@ function DocumentCard({
 
   return (
     <section
-      className="card vo-doc"
+      // رفض الملف (نوعه، حجمه) خطأ هذه الخانة: حلقة حمراء حول بطاقتها وسببه تحتها
+      className={`card vo-doc${error ? ' field-invalid' : ''}`}
       id={`documents-${doc.type}`}
       tabIndex={-1}
       aria-label={label}
@@ -318,7 +320,7 @@ function DocumentCard({
         </p>
       ) : null}
       {error ? (
-        <p className="field__error" role="alert">
+        <p className="field__error" id={`documents-${doc.type}-error`} role="alert">
           {error}
         </p>
       ) : null}
@@ -332,6 +334,8 @@ function DocumentCard({
         className="visually-hidden"
         tabIndex={-1}
         aria-label={t(`ملف ${doc.label}`, `${label} file`)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `documents-${doc.type}-error` : undefined}
         accept="application/pdf,image/jpeg,image/png"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -362,11 +366,18 @@ function BankCard({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<keyof typeof form>();
+  const put = (k: keyof typeof form, v: string) => {
+    fe.clear(k);
+    setForm((f) => ({ ...f, [k]: v }));
+  };
 
   async function save(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    fe.reset();
     try {
       onSaved(
         await api<Onboarding>('/vendor/onboarding/bank', {
@@ -381,7 +392,8 @@ function BankCard({
       );
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر حفظ الحساب البنكي.', "Couldn't save the bank account."));
+      setError(fe.fromApi(err, ['holderName', 'iban', 'bankName', 'swift'], t('تعذّر حفظ الحساب البنكي.', "Couldn't save the bank account.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -411,8 +423,9 @@ function BankCard({
             hint={t('كما هو مكتوب لدى البنك.', 'As written at the bank.')}
             disabled={disabled}
             required
+            error={fe.of('holderName')}
             value={form.holderName}
-            onChange={(e) => setForm((f) => ({ ...f, holderName: e.target.value }))}
+            onChange={(e) => put('holderName', e.target.value)}
           />
 
           {/* الآيبان لاتيني داخل واجهة عربية — يُعزل وإلا انقلب ترتيب خاناته */}
@@ -423,16 +436,18 @@ function BankCard({
             className="field__control num vo-iban"
             disabled={disabled}
             required
+            error={fe.of('iban')}
             value={form.iban}
-            onChange={(e) => setForm((f) => ({ ...f, iban: toLatinDigits(e.target.value).toUpperCase() }))}
+            onChange={(e) => put('iban', toLatinDigits(e.target.value).toUpperCase())}
           />
 
           <TextInput
             label={t('البنك', 'Bank')}
             disabled={disabled}
             required
+            error={fe.of('bankName')}
             value={form.bankName}
-            onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))}
+            onChange={(e) => put('bankName', e.target.value)}
           />
           <TextInput
             label="SWIFT / BIC"
@@ -440,8 +455,9 @@ function BankCard({
             dir="ltr"
             className="field__control num"
             disabled={disabled}
+            error={fe.of('swift')}
             value={form.swift}
-            onChange={(e) => setForm((f) => ({ ...f, swift: e.target.value.toUpperCase() }))}
+            onChange={(e) => put('swift', e.target.value.toUpperCase())}
           />
         </div>
 

@@ -43,6 +43,8 @@ export function DateField({
   max,
   clearable = false,
   label,
+  invalid = false,
+  describedBy,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -56,6 +58,9 @@ export function DateField({
    * إلى زرّ الخانة فيُغلق التقويم تحت المؤشّر
    */
   label: string;
+  /** خطأ على الخانة: إطار أحمر، وسببه تحتها بالمعرّف `describedBy` (1 ديسمبر 2026) */
+  invalid?: boolean;
+  describedBy?: string | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -76,11 +81,14 @@ export function DateField({
     const loc = intlLocale(locale);
     return {
       full: new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      // في الخانة نفسها مع الساعة بالإنجليزية: الشهر مختصراً — «11 December 20…» كانت تُقصّ (3 ديسمبر 2026).
+      // العربية كما هي، واسم الزرّ لقارئ الشاشة بالشهر كاملاً
+      inField: new Intl.DateTimeFormat(loc, { day: 'numeric', month: locale === 'en' && withTime ? 'short' : 'long', year: 'numeric', timeZone: 'UTC' }),
       month: new Intl.DateTimeFormat(loc, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
       // «short» بالعربية هو الاسم كاملاً («الأربعاء») وأعرض من سُبع النافذة: الحرف الأول كما في التقاويم العربية (ACFG-089)
       weekday: new Intl.DateTimeFormat(loc, { weekday: locale === 'ar' ? 'narrow' : 'short', timeZone: 'UTC' }),
     };
-  }, [locale]);
+  }, [locale, withTime]);
 
   // السبت أول الأسبوع بالعربية كما في الأردن والخليج، والأحد بالإنجليزية
   const weekStart = locale === 'ar' ? 6 : 0;
@@ -138,9 +146,13 @@ export function DateField({
       return { y: next.getUTCFullYear(), m: next.getUTCMonth(), d: 1 };
     });
 
+  const hour12 = (h: number) => (h % 12 === 0 ? 12 : h % 12);
+  const ampm = (h: number) => (h < 12 ? t('ص', 'AM') : t('م', 'PM'));
   const day = selected ? fmt.full.format(utc(selected)) : '';
-  const clock = selected && time ? `${time[0]}:${time[1]}` : '';
+  // 12 ساعة بـ«ص/م» كبقية أوقات الموقع (1 ديسمبر 2026): «15:28» بنظام 24 ساعة كانت تُقرأ وقتاً لم يأتِ بعد
+  const clock = selected && time ? `${hour12(Number(time[0]))}:${time[1]} ${ampm(Number(time[0]))}` : '';
   const shown = day && clock ? `${day} · ${clock}` : day;
+  const dayInField = selected ? fmt.inField.format(utc(selected)) : '';
 
   return (
     <div
@@ -160,6 +172,9 @@ export function DateField({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${label}: ${shown || t('لم يُختر', 'not set')}`}
+        // aria-invalid لا يصلح لزرّ — الإطار الأحمر من data-invalid، والسبب يُقرأ من aria-describedby
+        data-invalid={invalid || undefined}
+        aria-describedby={invalid ? describedBy : undefined}
         onClick={() => {
           setFocus(selected ?? today());
           setOpen((v) => !v);
@@ -170,7 +185,7 @@ export function DateField({
           {/* التاريخ والساعة قطعتان: في خانة ضيّقة تنزل الساعة لسطر تحته بدل أن تخرج من حدّ الخانة */}
           {day ? (
             <>
-              <span className="date-field__day">{day}</span>
+              <span className="date-field__day">{dayInField}</span>
               {clock && (
                 <>
                   {' '}
@@ -235,7 +250,7 @@ export function DateField({
                 <select aria-label={t('الساعة', 'Hour')} value={time[0]} onChange={(e) => emit(selected ?? today(), [e.target.value, time[1] ?? '00'])}>
                   {Array.from({ length: 24 }, (_, h) => (
                     <option key={h} value={pad(h)}>
-                      {pad(h)}
+                      {hour12(h)} {ampm(h)}
                     </option>
                   ))}
                 </select>

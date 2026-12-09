@@ -1,11 +1,16 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, Loading, MoreButton, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { EmptyState, TextArea, TextInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
+
+type PageKey = 'slug' | 'titleAr' | 'titleEn' | 'bodyAr' | 'bodyEn';
+const PAGE_KEYS: readonly PageKey[] = ['slug', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn'];
 import { useAction, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { textIn } from '@/lib/i18n';
@@ -60,19 +65,33 @@ export default function AdminPagesPage() {
   const list = useAdminList<Page, { counts: Record<Filter, number> }>(`/admin/pages?${query}`, (p) => p.id);
   const { data, error, forbidden, reload } = list;
   const editorRef = useRef<HTMLElement | null>(null);
+  const fe = useFieldErrors<PageKey>();
+  /** تعديل خانة يمحو خطأها */
+  const edit = (key: PageKey, patch: Partial<typeof EMPTY>) => {
+    fe.clear(key);
+    setF({ ...f, ...patch });
+  };
   if (!data) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
   const save = () =>
     act.run(async () => {
       // الخانة الإنجليزية الفارغة تُرسَل فارغة فتمحو — الزائر الإنجليزي يرى العربي
       const body = { slug: f.slug, titleAr: f.titleAr, bodyAr: f.bodyAr, titleEn: f.titleEn, bodyEn: f.bodyEn, isPublished: f.isPublished };
-      if (f.id) await api(`/admin/pages/${f.id}`, { method: 'PUT', body });
-      else await api('/admin/pages', { method: 'POST', body });
+      await sendForm(
+        fe,
+        PAGE_KEYS,
+        t('تعذّر حفظ الصفحة.', "Couldn't save the page."),
+        () =>
+          // «المسار مستعمل» (409) يأتي من الخادم بخانته (details.fields.slug)
+          f.id ? api(`/admin/pages/${f.id}`, { method: 'PUT', body }) : api('/admin/pages', { method: 'POST', body }),
+        editorRef.current,
+      );
       setF(EMPTY);
       reload();
     }, f.isPublished ? t('حُفظت ونُشرت.', 'Saved and published.') : t('حُفظت مسوّدة.', 'Saved as draft.'));
 
   const open = (next: typeof EMPTY) => {
+    fe.reset();
     setF(next);
     editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
@@ -112,7 +131,7 @@ export default function AdminPagesPage() {
 
       <div className="ac2-split ac2-split--wide">
         {shown.length === 0 ? (
-          <EmptyState
+          <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setQ} />}
             icon="file"
             title={none ? t('لا صفحات بعد', 'No pages yet') : t('لا صفحات بهذه التصفية', 'No pages match this filter')}
             actions={
@@ -184,20 +203,50 @@ export default function AdminPagesPage() {
 
         <section ref={editorRef} className="card ac2-sticky" aria-label={f.id ? t('تحرير الصفحة', 'Edit page') : t('صفحة جديدة', 'New page')}>
           <h2 className="ac2-title">{f.id ? t(`تحرير «${f.titleAr || 'صفحة'}»`, `Edit “${f.titleAr || 'page'}”`) : t('صفحة جديدة', 'New page')}</h2>
-          <TextInput label={t('العنوان', 'Title')} value={f.titleAr} onChange={(e) => setF({ ...f, titleAr: e.target.value })} />
-          <TextInput label={t('العنوان بالإنجليزية', 'Title in English')} optional dir="ltr" lang="en" maxLength={120} value={f.titleEn} onChange={(e) => setF({ ...f, titleEn: e.target.value })} />
-          <TextInput label={t('المُعرّف النصّي', 'Slug')} readOnly={f.slugLocked} hint={
+          <TextInput label={t('العنوان', 'Title')} value={f.titleAr} error={fe.of('titleAr')} onChange={(e) => edit('titleAr', { titleAr: e.target.value })} />
+          <TextInput
+            label={t('العنوان بالإنجليزية', 'Title in English')}
+            optional
+            dir="ltr"
+            lang="en"
+            maxLength={120}
+            value={f.titleEn}
+            error={fe.of('titleEn')}
+            onChange={(e) => edit('titleEn', { titleEn: e.target.value })}
+          />
+          <TextInput label={t('المُعرّف النصّي', 'Slug')} readOnly={f.slugLocked} error={fe.of('slug')} hint={
               // صفحات أسفل الموقع رابطها ثابت؛ وغيرها الرابط بالمعرّف المكتوب لا بمثال ثابت: «tajriba» كانت تقول «/pages/terms»
               f.slugLocked
                 ? t('مربوطة بأسفل الموقع — لا يتغيّر رابطها', 'Linked from the site footer — its link does not change')
-                : f.slug
+                : f.slug && !/[^a-z0-9-]/.test(f.slug)
                   ? t(`يظهر في الرابط: ${path(`/pages/${f.slug}`)}`, `Shown in the link: /pages/${f.slug}`)
                   : t(`يظهر في الرابط، مثلاً: ${path('/pages/terms')}`, 'Shown in the link, for example: /pages/terms')
             } dir="ltr" className="field__control num" value={f.slug} onChange={(e) => {
-              if (!f.slugLocked) setF({ ...f, slug: e.target.value.toLowerCase() });
+              if (f.slugLocked) return;
+              const slug = e.target.value.toLowerCase();
+              edit('slug', { slug });
+              // حرف غير مقبول يُقال فوراً تحت الخانة لا عند الحفظ — «ممممم» كان يُكتب ويظهر تلميحه مقلوباً (2 ديسمبر 2026)
+              if (/[^a-z0-9-]/.test(slug)) fe.set('slug', t('المسار أحرف لاتينية صغيرة وأرقام وشرطات فقط — مثلاً shipping-policy.', 'The slug takes lowercase Latin letters, digits and hyphens only — e.g. shipping-policy.'));
             }} />
-          <TextArea label={t('النص', 'Text')} hint={t('سطر فارغ يفصل فقرة عن فقرة.', 'A blank line separates paragraphs.')} rows={14} value={f.bodyAr} onChange={(e) => setF({ ...f, bodyAr: e.target.value })} />
-          <TextArea label={t('النص بالإنجليزية', 'Text in English')} optional hint={t('بلا نصّ إنجليزي يرى زائر الموقع بالإنجليزية النص العربي.', 'Without English text, visitors browsing in English see the Arabic text.')} dir="ltr" lang="en" rows={8} value={f.bodyEn} onChange={(e) => setF({ ...f, bodyEn: e.target.value })} />
+          <TextArea
+            label={t('النص', 'Text')}
+            hint={t('سطر فارغ يفصل فقرة عن فقرة.', 'A blank line separates paragraphs.')}
+            rows={14}
+            value={f.bodyAr}
+            error={fe.of('bodyAr')}
+            onChange={(e) => edit('bodyAr', { bodyAr: e.target.value })}
+          />
+          <TextArea
+            label={t('النص بالإنجليزية', 'Text in English')}
+            optional
+            hint={t('بلا نصّ إنجليزي يرى زائر الموقع بالإنجليزية النص العربي.', 'Without English text, visitors browsing in English see the Arabic text.')}
+            dir="ltr"
+            lang="en"
+            rows={8}
+            value={f.bodyEn}
+            error={fe.of('bodyEn')}
+            onChange={(e) => edit('bodyEn', { bodyEn: e.target.value })}
+          />
           <div className="ac2-setting__row">
             <span className="ac2-setting__label">
               <span className="field__label">{t('منشورة للزوار', 'Published for visitors')}</span>
@@ -206,11 +255,11 @@ export default function AdminPagesPage() {
             <button type="button" role="switch" className="ac2-switch" aria-checked={f.isPublished} aria-label={t('منشورة للزوار', 'Published for visitors')} onClick={() => setF({ ...f, isPublished: !f.isPublished })} />
           </div>
           <div className="ac2-form__actions">
-            <button type="button" className="btn btn--primary" disabled={act.busy || !f.slug || f.titleAr.length < 2} onClick={() => void save()}>
+            <button type="button" className="btn btn--primary" disabled={act.busy || !f.slug || /[^a-z0-9-]/.test(f.slug) || f.titleAr.length < 2} onClick={() => void save()}>
               {f.isPublished ? t('احفظ وانشر', 'Save and publish') : t('احفظ مسوّدة', 'Save draft')}
             </button>
             {f.id ? (
-              <button type="button" className="btn btn--ghost" onClick={() => setF(EMPTY)}>
+              <button type="button" className="btn btn--ghost" onClick={() => (fe.reset(), setF(EMPTY))}>
                 {t('تراجع', 'Cancel')}
               </button>
             ) : null}

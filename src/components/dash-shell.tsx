@@ -164,8 +164,9 @@ export function DashShell({
         </header>
         {mobileTabs ? (
           <nav className="dash__tabs" aria-label={t('أقسام اللوحة', 'Dashboard sections')}>
-            {groups
-              .flatMap((g) => g.items)
+            {/* «لوحاتك» (لوحة الإدارة / التاجر) بعد القسم الأول لا في آخر الشريط — كانت تاسعة خارج الشاشة فبدت
+                كأنها اختفت (5 ديسمبر 2026) */}
+            {[...groups.slice(0, 1).flatMap((g) => g.items.slice(0, 1)), ...groups.slice(1).flatMap((g) => g.items), ...groups.slice(0, 1).flatMap((g) => g.items.slice(1))]
               .map((item) => {
                 const active = item.href === current;
                 return (

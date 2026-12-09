@@ -10,6 +10,7 @@ import { digitsOnly } from '@/lib/digits';
 import { TextInput } from '@/components/ui';
 import { api, session, type Tokens } from '@/lib/api';
 import { syncAccountCurrency } from '@/lib/currency';
+import { useFieldErrors } from '@/lib/field-errors';
 import { homeFor, internalPath, withNext } from '@/lib/safe-path';
 import { MIN_PASSWORD, NewPasswordField, RESET_EMAIL_KEY } from './new-password-field';
 
@@ -44,28 +45,35 @@ function ResetForm() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // كل سبب تحت خانته: البريد، الرمز، الكلمة الجديدة وتكرارها (1 ديسمبر 2026)
+  const fe = useFieldErrors<'email' | 'code' | 'newPassword' | 'confirm'>();
 
   const mismatch = confirm !== '' && confirm !== password;
-  const ready = /.+@.+\..+/.test(email) && /^\d{6}$/.test(code) && password.length >= MIN_PASSWORD && confirm === password;
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
-    if (!ready) {
-      setError(
-        password.length < MIN_PASSWORD
-          ? t('كلمة المرور ثمانية أحرف على الأقل.', 'The password must be at least eight characters.')
-          : mismatch
-            ? t('الكلمتان غير متطابقتين.', "The passwords don't match.")
-            : t('اكتب البريد والرمز المكوّن من ستة أرقام.', 'Enter your email and the six-digit code.'),
-      );
+    setError(null);
+    const missing = t('اكتب البريد والرمز المكوّن من ستة أرقام.', 'Enter your email and the six-digit code.');
+    if (
+      fe.replace({
+        email: /.+@.+\..+/.test(email) ? '' : missing,
+        code: /^\d{6}$/.test(code) ? '' : missing,
+        newPassword:
+          password.length >= MIN_PASSWORD
+            ? ''
+            : t('كلمة المرور ثمانية أحرف على الأقل.', 'The password must be at least eight characters.'),
+        confirm: confirm === password ? '' : t('الكلمتان غير متطابقتين.', "The passwords don't match."),
+      })
+    ) {
+      fe.focusFirst();
       return;
     }
     setBusy(true);
-    setError(null);
     try {
       await api('/auth/password/reset', { method: 'POST', auth: false, body: { email: email.trim(), code, newPassword: password } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر تعيين كلمة المرور.', "Couldn't set the password."));
+      setError(fe.fromApi(err, ['email', 'code', 'newPassword'], t('تعذّر تعيين كلمة المرور.', "Couldn't set the password.")));
+      fe.focusFirst();
       setBusy(false);
       return;
     }
@@ -138,7 +146,11 @@ function ResetForm() {
               dir="ltr"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              error={fe.of('email')}
+              onChange={(e) => {
+                fe.clear('email');
+                setEmail(e.target.value);
+              }}
             />
             <TextInput
               label={t('رمز الاستعادة', 'Reset code')}
@@ -151,9 +163,21 @@ function ResetForm() {
               maxLength={6}
               required
               value={code}
-              onChange={(e) => setCode(digitsOnly(e.target.value))}
+              error={fe.of('code')}
+              onChange={(e) => {
+                fe.clear('code');
+                setCode(digitsOnly(e.target.value));
+              }}
             />
-            <NewPasswordField label={t('كلمة المرور الجديدة', 'New password')} value={password} onChange={setPassword} />
+            <NewPasswordField
+              label={t('كلمة المرور الجديدة', 'New password')}
+              value={password}
+              error={fe.of('newPassword')}
+              onChange={(v) => {
+                fe.clear('newPassword');
+                setPassword(v);
+              }}
+            />
             <TextInput
               label={t('أعد كتابتها', 'Type it again')}
               type="password"
@@ -161,8 +185,11 @@ function ResetForm() {
               dir="ltr"
               required
               value={confirm}
-              error={mismatch ? t('الكلمتان غير متطابقتين.', "The passwords don't match.") : null}
-              onChange={(e) => setConfirm(e.target.value)}
+              error={mismatch ? t('الكلمتان غير متطابقتين.', "The passwords don't match.") : fe.of('confirm')}
+              onChange={(e) => {
+                fe.clear('confirm');
+                setConfirm(e.target.value);
+              }}
             />
 
             <button className="btn btn--primary btn--block ac-auth__cta" type="submit" disabled={busy}>

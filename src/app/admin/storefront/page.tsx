@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton, SearchBox } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, SearchBox, invalidProps, sendFile, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { Alert, ClearableInput, EmptyState } from '@/components/ui';
 import { DateField } from '@/components/date-field';
@@ -11,6 +12,10 @@ import { api } from '@/lib/api';
 import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { fold } from '@/lib/arabic-fold';
+import { useFieldErrors } from '@/lib/field-errors';
+
+type BannerKey = 'imageKey' | 'placement' | 'titleAr' | 'titleEn' | 'linkUrl' | 'startsAt' | 'endsAt';
+const BANNER_KEYS: readonly BannerKey[] = ['imageKey', 'placement', 'titleAr', 'titleEn', 'linkUrl', 'startsAt', 'endsAt'];
 
 interface Banner {
   id: string;
@@ -71,16 +76,22 @@ export default function AdminStorefrontPage() {
   const [productSearch, setProductSearch] = useState('');
   // منتقي المميّز بصلاحية المحتوى لا الكتالوج — مدير المحتوى وحده كان يرى «…» (ACFG-053)
   const pq = new URLSearchParams(productSearch.trim() ? { search: productSearch.trim() } : {});
-  const products = useAdminData<{ items: { id: string; nameAr: string; vendor: { nameAr: string } }[]; total: number }>(`/admin/products/picker?${pq}`);
+  const products = useAdminData<{ items: { id: string; nameAr: string; vendor: { nameAr: string } }[]; total: number; didYouMean?: string[] }>(`/admin/products/picker?${pq}`);
   const act = useAction();
   // رسالة المميّز عنده: تحت مئات اللافتات كان رفضه يظهر أعلى الصفحة فلا يُرى
   const featuredAct = useAction();
   const [draft, setDraft] = useState({ placement: 'home_hero', titleAr: '', titleEn: '', linkUrl: '/shops', imageKey: '', imageUrl: '', startsAt: '', endsAt: '' });
   const [showNew, setShowNew] = useState(false);
+  const fe = useFieldErrors<BannerKey>();
+  /** تعديل خانة في «لافتة جديدة» يمحو خطأها */
+  const edit = (key: BannerKey, patch: Partial<typeof draft>) => {
+    fe.clear(key);
+    setDraft({ ...draft, ...patch });
+  };
 
   const upload = async (file: File) => {
     await act.run(async () => {
-      const json = await api<{ imageKey: string; imageUrl: string }>('/admin/banners/image', { method: 'POST', file });
+      const json = await sendFile(fe, 'imageKey', () => api<{ imageKey: string; imageUrl: string }>('/admin/banners/image', { method: 'POST', file }));
       setDraft((d) => ({ ...d, imageKey: json.imageKey, imageUrl: json.imageUrl }));
     }, t('رُفعت الصورة.', 'Image uploaded.'));
   };
@@ -93,6 +104,8 @@ export default function AdminStorefrontPage() {
 
   // نهاية قبل البداية لا تظهر أبداً — تُمنع قبل الإرسال كما يرفضها الخادم (ACFG-051)
   const backwards = !!draft.startsAt && !!draft.endsAt && new Date(draft.endsAt) <= new Date(draft.startsAt);
+  // الفحص الحيّ تحت «ينتهي»، وأخطاء الخادم تحت خاناتها
+  const err = (k: BannerKey) => (k === 'endsAt' && backwards ? t('تاريخ النهاية قبل تاريخ البداية.', 'The end date is before the start date.') : fe.of(k));
   if (!banners.data) return <Loading error={banners.error} forbidden={banners.forbidden} />;
   const all = banners.data;
   // ما لم يعد منشوراً يظهر معلَّماً ويبقى في كل حفظ، فيرفضه الخادم «كل المميّز منتجات منشورة.» حتى
@@ -149,50 +162,98 @@ export default function AdminStorefrontPage() {
           <div className="ac2-form">
             <label className="field ac2-form__wide">
               <span className="field__label">{t('الصورة (600 بكسل عرضاً على الأقل)', 'Image (at least 600 pixels wide)')}</span>
-              <input type="file" accept="image/*" className="field__control" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+              <input
+                type="file"
+                accept="image/*"
+                className="field__control"
+                onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])}
+                {...invalidProps('banner-image', err('imageKey'))}
+              />
+              <FieldError id="banner-image" message={err('imageKey')} />
             </label>
             <label className="field">
               <span className="field__label">{t('الموضع', 'Placement')}</span>
-              <select className="field__control" value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })}>
+              <select
+                className="field__control"
+                value={draft.placement}
+                onChange={(e) => edit('placement', { placement: e.target.value })}
+                {...invalidProps('banner-placement', err('placement'))}
+              >
                 {Object.entries(placements).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
                 ))}
               </select>
+              <FieldError id="banner-placement" message={err('placement')} />
             </label>
             <label className="field">
               <span className="field__label">{t('العنوان', 'Title')}</span>
-              <ClearableInput className="field__control" value={draft.titleAr} onChange={(e) => setDraft({ ...draft, titleAr: e.target.value })} />
+              <ClearableInput
+                className="field__control"
+                value={draft.titleAr}
+                onChange={(e) => edit('titleAr', { titleAr: e.target.value })}
+                {...invalidProps('banner-title', err('titleAr'))}
+              />
+              <FieldError id="banner-title" message={err('titleAr')} />
             </label>
             <label className="field">
               <span className="field__label">
                 {t('العنوان بالإنجليزية', 'Title in English')}
                 <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
               </span>
-              <ClearableInput className="field__control" dir="ltr" lang="en" maxLength={120} value={draft.titleEn} onChange={(e) => setDraft({ ...draft, titleEn: e.target.value })} />
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={120}
+                value={draft.titleEn}
+                onChange={(e) => edit('titleEn', { titleEn: e.target.value })}
+                {...invalidProps('banner-title-en', err('titleEn'))}
+              />
+              <FieldError id="banner-title-en" message={err('titleEn')} />
             </label>
             <label className="field">
               <span className="field__label">{t('الرابط (مسار داخلي)', 'Link (internal path)')}</span>
-              <ClearableInput className="field__control num" dir="ltr" value={draft.linkUrl} onChange={(e) => setDraft({ ...draft, linkUrl: e.target.value })} />
+              <ClearableInput
+                className="field__control num"
+                dir="ltr"
+                value={draft.linkUrl}
+                onChange={(e) => edit('linkUrl', { linkUrl: e.target.value })}
+                {...invalidProps('banner-link', err('linkUrl'))}
+              />
+              <FieldError id="banner-link" message={err('linkUrl')} />
             </label>
             <div className="field">
               <span className="field__label">{t('يبدأ', 'Starts')}</span>
-              <DateField withTime clearable label={t('يبدأ', 'Starts')} value={draft.startsAt} onChange={(v) => setDraft({ ...draft, startsAt: v })} />
+              <DateField
+                withTime
+                clearable
+                label={t('يبدأ', 'Starts')}
+                value={draft.startsAt}
+                onChange={(v) => edit('startsAt', { startsAt: v })}
+                invalid={Boolean(err('startsAt'))}
+                describedBy="banner-starts-error"
+              />
+              <FieldError id="banner-starts" message={err('startsAt')} />
             </div>
             <div className="field">
               <span className="field__label">{t('ينتهي', 'Ends')}</span>
-              <DateField withTime clearable label={t('ينتهي', 'Ends')} value={draft.endsAt} onChange={(v) => setDraft({ ...draft, endsAt: v })} />
+              <DateField
+                withTime
+                clearable
+                label={t('ينتهي', 'Ends')}
+                value={draft.endsAt}
+                onChange={(v) => edit('endsAt', { endsAt: v })}
+                invalid={Boolean(err('endsAt'))}
+                describedBy="banner-ends-error"
+              />
+              <FieldError id="banner-ends" message={err('endsAt')} />
             </div>
           </div>
           {draft.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={media(draft.imageUrl) ?? ''} alt={t('معاينة', 'Preview')} className="ac2-preview-img" />
-          ) : null}
-          {backwards ? (
-            <span className="field__error" role="alert">
-              {t('تاريخ النهاية قبل تاريخ البداية.', 'The end date is before the start date.')}
-            </span>
           ) : null}
           <div className="ac2-form__actions">
             <button
@@ -201,21 +262,23 @@ export default function AdminStorefrontPage() {
               disabled={act.busy || !draft.imageKey || backwards}
               onClick={() =>
                 void act.run(async () => {
-                  await api('/admin/banners', {
-                    method: 'POST',
-                    body: {
-                      placement: draft.placement,
-                      imageKey: draft.imageKey,
-                      titleAr: draft.titleAr || null,
-                      titleEn: draft.titleEn || null,
-                      linkUrl: draft.linkUrl || null,
-                      // في آخر موضعها — بعدد لافتاته كلها لا بما في الصفحة
-                      sort: perPlacement[draft.placement] ?? 0,
-                      isActive: true,
-                      ...(draft.startsAt ? { startsAt: new Date(draft.startsAt).toISOString() } : {}),
-                      ...(draft.endsAt ? { endsAt: new Date(draft.endsAt).toISOString() } : {}),
-                    },
-                  });
+                  await sendForm(fe, BANNER_KEYS, t('تعذّر نشر اللافتة.', "Couldn't publish the banner."), () =>
+                    api('/admin/banners', {
+                      method: 'POST',
+                      body: {
+                        placement: draft.placement,
+                        imageKey: draft.imageKey,
+                        titleAr: draft.titleAr || null,
+                        titleEn: draft.titleEn || null,
+                        linkUrl: draft.linkUrl || null,
+                        // في آخر موضعها — بعدد لافتاته كلها لا بما في الصفحة
+                        sort: perPlacement[draft.placement] ?? 0,
+                        isActive: true,
+                        ...(draft.startsAt ? { startsAt: new Date(draft.startsAt).toISOString() } : {}),
+                        ...(draft.endsAt ? { endsAt: new Date(draft.endsAt).toISOString() } : {}),
+                      },
+                    }),
+                  );
                   setDraft({ ...draft, imageKey: '', imageUrl: '', titleAr: '', titleEn: '' });
                   banners.reload();
                 }, t('نُشرت اللافتة.', 'Banner published.'))
@@ -228,7 +291,7 @@ export default function AdminStorefrontPage() {
       ) : null}
 
       {shown.length === 0 ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={banners.data?.didYouMean} locale={locale} onPick={setQ} />}
           icon="image"
           title={none ? t('لا لافتات بعد', 'No banners yet') : t('لا لافتات بهذه التصفية', 'No banners match this filter')}
           actions={
@@ -404,6 +467,8 @@ export default function AdminStorefrontPage() {
                 ))}
             </select>
           </div>
+          {/* «هل تقصد…؟» حين لا منتج منشور بالبحث (1 ديسمبر 2026) */}
+          <DidYouMean names={products.data?.didYouMean} locale={locale} onPick={setProductSearch} />
         </div>
       </section>
     </div>

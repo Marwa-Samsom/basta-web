@@ -1,12 +1,13 @@
 'use client';
 
 import '@/styles/screens/vendor-extra.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Alert, ClearableInput, EmptyState, Field, PageHead, TextInput } from '@/components/ui';
 import { digitsOnly } from '@/lib/digits';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
+import { useFieldErrors, type FieldErrorsApi } from '@/lib/field-errors';
 import { minorUnitDigits } from '@/lib/money';
 import { money } from '@/lib/orders';
 import { COUNTRIES } from '@/lib/vendor';
@@ -110,6 +111,9 @@ function fromMinor(minor: string | null, currency: string): string {
   return `${s.slice(0, -digits)}.${s.slice(-digits)}`;
 }
 
+/** رسالة الخطأ لسطر البطاقة */
+const messageOf = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message : fallback);
+
 // ------------------------------------------------------------- التسعيرة
 
 interface RateDraft {
@@ -136,28 +140,47 @@ const draftOf = (r: Rate, currency: string): RateDraft => ({
  * المسوّدة ← جسم الطلب. الحقل الذي لا تقرؤه الطريقة يُرسل null صراحةً: الخادم
  * يرفض سعر كيلو على «ثابت» مثلاً، والتبديل بين الطرق يمسح ما لا يخصّ الجديدة.
  */
-function bodyOf(d: RateDraft, currency: string, t: Translate): { body: Record<string, unknown> } | { error: string } {
+/** خانات التسعيرة التي يقع عليها الخطأ */
+type RateKey = 'method' | 'price' | 'perKg' | 'freeOver' | 'minDays' | 'maxDays';
+
+/** مسار حقل الخادم ← خانة التسعيرة. تسعيرة المنطقة الجديدة تصل `rates.0.…` أو باسمها وحده */
+const RATE_FIELD: Record<string, RateKey> = {
+  method: 'method',
+  priceMinorUnits: 'price',
+  perKgMinorUnits: 'perKg',
+  freeOverMinorUnits: 'freeOver',
+  minDays: 'minDays',
+  maxDays: 'maxDays',
+};
+const rateKeyOf = (path: string): RateKey | null => RATE_FIELD[path.replace(/^rates\.\d+\./, '')] ?? null;
+
+function bodyOf(d: RateDraft, currency: string, t: Translate): { body: Record<string, unknown> } | { error: string; field: RateKey } {
   const price = toMinor(d.price || '0', currency);
-  if (price === null) return { error: t('اكتب السعر رقماً موجباً بخانات العملة.', "Enter the price as a positive number using the currency's decimal places.") };
+  if (price === null) return { field: 'price', error: t('اكتب السعر رقماً موجباً بخانات العملة.', "Enter the price as a positive number using the currency's decimal places.") };
   let perKg: string | null = null;
   let freeOver: string | null = null;
   if (d.method === 'by_weight') {
     perKg = toMinor(d.perKg, currency);
-    if (!perKg || perKg === '0') return { error: t('اكتب سعراً للكيلوغرام أكبر من صفر.', 'Enter a price per kilogram greater than zero.') };
+    if (!perKg || perKg === '0') return { field: 'perKg', error: t('اكتب سعراً للكيلوغرام أكبر من صفر.', 'Enter a price per kilogram greater than zero.') };
   }
   if (d.method === 'free_over') {
     freeOver = toMinor(d.freeOver, currency);
     if (!freeOver || freeOver === '0') {
-      return { error: t('اكتب حدّ الشحن المجاني — مبلغاً أكبر من صفر.', 'Enter the free shipping threshold — an amount greater than zero.') };
+      return { field: 'freeOver', error: t('اكتب حدّ الشحن المجاني — مبلغاً أكبر من صفر.', 'Enter the free shipping threshold — an amount greater than zero.') };
     }
   }
   const min = Number(d.minDays);
   const max = Number(d.maxDays);
   if (!/^\d{1,2}$/.test(d.minDays) || !/^\d{1,2}$/.test(d.maxDays) || max < 1 || max > 90) {
-    return { error: t('مدّة التوصيل أيام صحيحة بين 0 و 90.', 'Delivery time must be whole days between 0 and 90.') };
+    // البداية بصيغة خاطئة فالخطأ عليها، وإلا فعلى النهاية
+    return {
+      field: /^\d{1,2}$/.test(d.minDays) ? 'maxDays' : 'minDays',
+      error: t('مدّة التوصيل أيام صحيحة بين 0 و 90.', 'Delivery time must be whole days between 0 and 90.'),
+    };
   }
   if (max < min) {
     return {
+      field: 'maxDays',
       error: t(
         `نهاية المدى يجب أن تكون مساوية أو أكبر من بدايته (${min} أيام).`,
         `The end of the range must be equal to or greater than its start (${min} ${min === 1 ? 'day' : 'days'}).`,
@@ -175,15 +198,18 @@ function AmountField({
   onChange,
   currency,
   suffix,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   currency: string;
   suffix?: string;
+  error?: string | undefined;
 }) {
+  // Field يضع aria-invalid على الخانة فيحمرّ غلاف المبلغ بعملته، وسببه تحته
   return (
-    <Field label={label}>
+    <Field label={label} error={error}>
       {(p) => (
         <span className="vx-amount">
           <ClearableInput {...p} inputMode="decimal" dir="ltr" value={value} onChange={(e) => onChange(e.target.value)} />
@@ -195,19 +221,47 @@ function AmountField({
 }
 
 /** حقول تسعيرة واحدة — الطريقة تبدّل الحقول (VD-16) */
-function RateFields({ draft, onChange, currency }: { draft: RateDraft; onChange: (d: RateDraft) => void; currency: string }) {
+function RateFields({
+  draft,
+  onChange,
+  currency,
+  fe,
+}: {
+  draft: RateDraft;
+  onChange: (d: RateDraft) => void;
+  currency: string;
+  /** أخطاء خانات هذه التسعيرة — تُمحى خانةً خانة عند تعديلها */
+  fe: FieldErrorsApi<RateKey>;
+}) {
   const t = useT();
-  const set = (patch: Partial<RateDraft>) => onChange({ ...draft, ...patch });
+  const set = (patch: Partial<RateDraft>) => {
+    for (const k of Object.keys(patch) as RateKey[]) fe.clear(k);
+    // تبديل الطريقة يبدّل خانات المبالغ، فأخطاؤها القديمة لا تخصّ الجديدة
+    if (patch.method) for (const k of ['price', 'perKg', 'freeOver'] as const) fe.clear(k);
+    onChange({ ...draft, ...patch });
+  };
+  const methodId = useId();
   const daysBad = /^\d+$/.test(draft.minDays) && /^\d+$/.test(draft.maxDays) && Number(draft.maxDays) < Number(draft.minDays);
   return (
     <>
-      <div className="seg vx-rate__seg" role="group" aria-label={t('طريقة التسعير', 'Pricing method')}>
+      <div
+        // aria-invalid لا يُقبل على role=group، فالحلقة الحمراء بالصنف والسبب مربوط بالوصف
+        className={`seg vx-rate__seg${fe.of('method') ? ' field-invalid' : ''}`}
+        role="group"
+        aria-label={t('طريقة التسعير', 'Pricing method')}
+        aria-describedby={fe.of('method') ? `${methodId}-error` : undefined}
+      >
         {METHODS.map((m) => (
           <button key={m.key} type="button" className="seg__opt" aria-pressed={draft.method === m.key} onClick={() => set({ method: m.key })}>
             {t(m.label, m.en)}
           </button>
         ))}
       </div>
+      {fe.of('method') ? (
+        <p className="field__error" id={`${methodId}-error`} role="alert">
+          {fe.of('method')}
+        </p>
+      ) : null}
       <div className="vx-rate__fields">
         <AmountField
           label={
@@ -220,12 +274,13 @@ function RateFields({ draft, onChange, currency }: { draft: RateDraft; onChange:
           value={draft.price}
           onChange={(v) => set({ price: v })}
           currency={currency}
+          error={fe.of('price')}
         />
         {draft.method === 'by_weight' ? (
-          <AmountField label={t('السعر لكل كيلوغرام', 'Price per kilogram')} value={draft.perKg} onChange={(v) => set({ perKg: v })} currency={currency} suffix={`${currency} / kg`} />
+          <AmountField label={t('السعر لكل كيلوغرام', 'Price per kilogram')} value={draft.perKg} onChange={(v) => set({ perKg: v })} currency={currency} suffix={`${currency} / kg`} error={fe.of('perKg')} />
         ) : null}
         {draft.method === 'free_over' ? (
-          <AmountField label={t('مجاني فوق مبلغ', 'Free over')} value={draft.freeOver} onChange={(v) => set({ freeOver: v })} currency={currency} />
+          <AmountField label={t('مجاني فوق مبلغ', 'Free over')} value={draft.freeOver} onChange={(v) => set({ freeOver: v })} currency={currency} error={fe.of('freeOver')} />
         ) : null}
         <TextInput
           label={t('من (أيام)', 'From (days)')}
@@ -233,6 +288,7 @@ function RateFields({ draft, onChange, currency }: { draft: RateDraft; onChange:
           inputMode="numeric"
           dir="ltr"
           value={draft.minDays}
+          error={fe.of('minDays')}
           onChange={(e) => set({ minDays: digitsOnly(e.target.value) })}
         />
         <TextInput
@@ -247,7 +303,7 @@ function RateFields({ draft, onChange, currency }: { draft: RateDraft; onChange:
                   `نهاية المدى يجب أن تكون مساوية أو أكبر من بدايته (${draft.minDays} أيام).`,
                   `The end of the range must be equal to or greater than its start (${draft.minDays} ${Number(draft.minDays) === 1 ? 'day' : 'days'}).`,
                 )
-              : null
+              : fe.of('maxDays')
           }
           onChange={(e) => set({ maxDays: digitsOnly(e.target.value) })}
         />
@@ -286,9 +342,9 @@ function RateCard({
   currency: string;
   /** بصمة المنطقة — خطأ وقع على بصمة قديمة لم يعد صحيحاً (أُضيفت تسعيرة أخرى مثلاً) فيُخفى */
   revision: string;
-  /** يعيد رسالة الخطأ لتظهر في البطاقة، أو null عند النجاح */
-  onSave: (body: Record<string, unknown>) => Promise<string | null>;
-  onToggle?: (active: boolean) => Promise<string | null>;
+  /** يعيد الخطأ ليظهر في البطاقة (على خانته إن سمّاها)، أو null عند النجاح */
+  onSave: (body: Record<string, unknown>) => Promise<unknown>;
+  onToggle?: (active: boolean) => Promise<unknown>;
   onCancel?: () => void;
 }) {
   const t = useT();
@@ -297,23 +353,32 @@ function RateCard({
   const [busy, setBusy] = useState(false);
   const fail = (text: string | null) => setFailure(text ? { text, at: revision } : null);
   const error = failure && failure.at === revision ? failure.text : null;
+  // خطأ كل خانة تحتها بإطار أحمر، وسطر البطاقة لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<RateKey>();
+  const root = useRef<HTMLDivElement>(null);
 
   const save = async () => {
     const out = bodyOf(draft, currency, t);
+    fail(null);
     if ('error' in out) {
-      fail(out.error);
+      fe.replace({ [out.field]: out.error });
+      fe.focusFirst(root.current);
       return;
     }
-    fail(null);
+    fe.reset();
     setBusy(true);
-    fail(await onSave(out.body));
+    const err = await onSave(out.body);
+    if (err) {
+      fail(fe.fromApi(err, rateKeyOf, t('تعذّر حفظ التسعيرة.', "Couldn't save the rate.")));
+      fe.focusFirst(root.current);
+    }
     setBusy(false);
   };
 
   const off = rate !== null && !rate.isActive;
   return (
-    <div className={`vx-rate${off ? ' vx-rate--off' : ''}`}>
-      <RateFields draft={draft} onChange={setDraft} currency={currency} />
+    <div className={`vx-rate${off ? ' vx-rate--off' : ''}`} ref={root}>
+      <RateFields draft={draft} onChange={setDraft} currency={currency} fe={fe} />
       {error ? (
         <p className="vx-error" role="alert">
           <Icon name="alert" size={14} />
@@ -336,7 +401,8 @@ function RateCard({
               onClick={async () => {
                 fail(null);
                 setBusy(true);
-                fail(await onToggle(!rate.isActive));
+                const err = await onToggle(!rate.isActive);
+                fail(err ? messageOf(err, t('تعذّر حفظ التسعيرة.', "Couldn't save the rate.")) : null);
                 setBusy(false);
               }}
             />
@@ -362,18 +428,28 @@ function CoverageEditor({
   onChange,
   row,
   onRow,
+  error,
+  onEdit,
 }: {
   regions: Region[];
   onChange: (r: Region[]) => void;
   row: CoverRow;
   onRow: (r: CoverRow) => void;
+  /** خطأ التغطية (لا بلد فيها، أو بلد مرفوض) — تحت خانة البلد */
+  error?: string | undefined;
+  /** أي تعديل في التغطية يمحو خطأها */
+  onEdit?: () => void;
 }) {
   const t = useT();
   const locale = useLocale();
   const { country, region, city } = row;
-  const set = (patch: Partial<CoverRow>) => onRow({ ...row, ...patch, touched: true });
+  const set = (patch: Partial<CoverRow>) => {
+    onEdit?.();
+    onRow({ ...row, ...patch, touched: true });
+  };
 
   const add = () => {
+    onEdit?.();
     const next: Region = { country, region: region.trim() || null, city: city.trim() || null };
     if (!regions.some((r) => keyOf(r) === keyOf(next))) onChange([...regions, next]);
     onRow({ ...row, region: '', city: '', touched: false });
@@ -392,7 +468,10 @@ function CoverageEditor({
                 type="button"
                 className="vx-chip-x"
                 aria-label={t(`أزل ${describe(r, locale)} من التغطية`, `Remove ${describe(r, locale)} from coverage`)}
-                onClick={() => onChange(regions.filter((x) => keyOf(x) !== keyOf(r)))}
+                onClick={() => {
+                  onEdit?.();
+                  onChange(regions.filter((x) => keyOf(x) !== keyOf(r)));
+                }}
               >
                 <Icon name="x" size={12} />
               </button>
@@ -403,7 +482,7 @@ function CoverageEditor({
         <p className="vx-hint">{t('لا تغطية بعد — أضف بلداً أو محافظة أو مدينة.', 'No coverage yet — add a country, governorate or city.')}</p>
       )}
       <div className="vx-cover-add">
-        <Field label={t('البلد', 'Country')}>
+        <Field label={t('البلد', 'Country')} error={error}>
           {(p) => (
             <select className="field__control" {...p} value={country} onChange={(e) => set({ country: e.target.value, region: '' })}>
               {COUNTRIES.map((c) => (
@@ -452,6 +531,7 @@ function ZoneEditor({
   onError: (msg: string | null) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const ask = useConfirm();
   const [name, setName] = useState(zone?.nameAr ?? '');
   const [nameEn, setNameEn] = useState(zone?.nameEn ?? '');
@@ -460,17 +540,34 @@ function ZoneEditor({
   const [cover, setCover] = useState<CoverRow>({ country: zone?.regions[0]?.country ?? 'SA', region: '', city: '', touched: false });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<'nameAr' | 'nameEn' | 'regions'>();
+  /** خانات التسعيرة الأولى في المنطقة الجديدة */
+  const rateFe = useFieldErrors<RateKey>();
   // أي تغيّر في المنطقة — من هذه البطاقات أو من مفتاحها في القائمة — يُسقط أخطاء التسعيرات القديمة
   const revision = useMemo(() => JSON.stringify(zone), [zone]);
 
-  const run = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+  /** `fielded`: أخطاء الحفظ على خاناتها، والباقي وحده للشريط */
+  const run = async <T,>(fn: () => Promise<T>, fielded = false): Promise<T | null> => {
     setBusy(true);
     try {
       const out = await fn();
       onError(null);
       return out;
     } catch (e) {
-      onError((e as Error).message);
+      if (!fielded) {
+        onError((e as Error).message);
+        return null;
+      }
+      const fallback = t('تعذّر حفظ المنطقة.', "Couldn't save the zone.");
+      // الخطأ نفسه على خانات المنطقة وعلى خانات التسعيرة؛ والشريط لما لم يجد خانة في أيٍّ منهما
+      const zoneKey = (path: string) => (path === 'nameAr' || path === 'nameEn' ? path : path.startsWith('regions') ? 'regions' : null);
+      const parts = (b: string | null) => (b ? b.split(' · ') : []);
+      const zoneRest = parts(fe.fromApi(e, zoneKey, fallback));
+      const rateRest = parts(rateFe.fromApi(e, rateKeyOf, fallback));
+      const rest = zoneRest.filter((part) => rateRest.includes(part));
+      onError(rest.length ? rest.join(' · ') : null);
+      fe.focusFirst();
       return null;
     } finally {
       setBusy(false);
@@ -478,38 +575,48 @@ function ZoneEditor({
   };
 
   const save = async () => {
-    if (name.trim().length < 2) return onError(t('اكتب اسماً للمنطقة — حرفان على الأقل.', 'Enter a zone name — at least 2 characters.'));
+    onError(null);
+    rateFe.reset();
     const pending = pendingRow(cover, regions);
     const all = pending ? [...regions, pending] : regions;
-    if (all.length === 0) {
-      return onError(t('اختر بلداً للتغطية ثم اضغط «أضف إلى التغطية».', 'Choose a country to cover, then press “Add to coverage”.'));
-    }
+    // الاسم الناقص والتغطية الفارغة كلٌّ على خانته معاً — لا واحد ثم الآخر بعد تصحيحه
+    const missing = fe.replace({
+      ...(name.trim().length < 2 ? { nameAr: t('اكتب اسماً للمنطقة — حرفان على الأقل.', 'Enter a zone name — at least 2 characters.') } : {}),
+      ...(all.length === 0 ? { regions: t('اختر بلداً للتغطية ثم اضغط «أضف إلى التغطية».', 'Choose a country to cover, then press “Add to coverage”.') } : {}),
+    });
+    if (missing) return fe.focusFirst();
     if (pending) {
       setRegions(all);
       setCover({ ...cover, region: '', city: '', touched: false });
     }
     if (!zone) {
       const out = bodyOf(draft, currency, t);
-      if ('error' in out) return onError(out.error);
-      const z = await run(() => api<Zone>('/vendor/shipping/zones', { method: 'POST', body: { nameAr: name, nameEn, regions: all, rates: [out.body] } }));
+      if ('error' in out) {
+        rateFe.replace({ [out.field]: out.error });
+        return rateFe.focusFirst();
+      }
+      const z = await run(
+        () => api<Zone>('/vendor/shipping/zones', { method: 'POST', body: { nameAr: name, nameEn, regions: all, rates: [out.body] } }),
+        true,
+      );
       if (z) {
         onSaved(
           z,
           t(
             `أُضيفت منطقة «${z.nameAr}» — ${z.regions.length} في تغطيتها.`,
-            `Zone “${z.nameAr}” added — ${z.regions.length} ${z.regions.length === 1 ? 'place' : 'places'} in its coverage.`,
+            `Zone “${nameIn('en', z)}” added — ${z.regions.length} ${z.regions.length === 1 ? 'place' : 'places'} in its coverage.`,
           ),
         );
       }
       return;
     }
-    const z = await run(() => api<Zone>(`/vendor/shipping/zones/${zone.id}`, { method: 'PATCH', body: { nameAr: name, nameEn, regions: all } }));
+    const z = await run(() => api<Zone>(`/vendor/shipping/zones/${zone.id}`, { method: 'PATCH', body: { nameAr: name, nameEn, regions: all } }), true);
     if (z) {
       onSaved(
         z,
         t(
           `حُفظت «${z.nameAr}» — ${z.regions.length} في تغطيتها.`,
-          `“${z.nameAr}” saved — ${z.regions.length} ${z.regions.length === 1 ? 'place' : 'places'} in its coverage.`,
+          `“${nameIn('en', z)}” saved — ${z.regions.length} ${z.regions.length === 1 ? 'place' : 'places'} in its coverage.`,
         ),
       );
     }
@@ -518,7 +625,7 @@ function ZoneEditor({
   const remove = async () => {
     if (!zone) return;
     const sure = await ask({
-      title: t(`تحذف «${zone.nameAr}»؟`, `Delete “${zone.nameAr}”?`),
+      title: t(`تحذف «${zone.nameAr}»؟`, `Delete “${nameIn('en', zone)}”?`),
       body: t(
         'المشترون في تغطيتها لن يستطيعوا الشراء منك إلا إن غطّتهم منطقة أخرى. الطلبات القائمة لا تتأثّر.',
         "Buyers in its coverage won't be able to buy from you unless another zone covers them. Existing orders are not affected.",
@@ -535,7 +642,7 @@ function ZoneEditor({
    * خطأ التسعيرة يعود إلى بطاقتها ولا يُرفع أعلى الصفحة: إيقاف آخر تسعيرة مفعّلة
    * يُرفض، والرسالة هناك بعيدة عن المفتاح فبدا كأنه لا يستجيب.
    */
-  const saveRate = async (path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>, notice: string): Promise<string | null> => {
+  const saveRate = async (path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>, notice: string): Promise<unknown> => {
     setBusy(true);
     try {
       const z = await api<Zone>(path, { method, body });
@@ -543,7 +650,8 @@ function ZoneEditor({
       onSaved(z, notice);
       return null;
     } catch (e) {
-      return (e as Error).message;
+      // الخطأ كما هو: البطاقة تضع ما يخصّ خانة تحتها
+      return e;
     } finally {
       setBusy(false);
     }
@@ -554,7 +662,7 @@ function ZoneEditor({
       <section className="vx-card" aria-labelledby="vx-zone-title">
         <div className="vx-card__head">
           <h2 className="vx-card__title" id="vx-zone-title">
-            {zone ? zone.nameAr : t('منطقة جديدة', 'New zone')}
+            {zone ? nameIn(locale, zone) : t('منطقة جديدة', 'New zone')}
           </h2>
           <span className="vx-card__sub">{zone ? t('تحرير المنطقة', 'Edit zone') : t('تُحفظ مفعّلة بتسعيرتها الأولى', 'Saved as active with its first rate')}</span>
         </div>
@@ -562,7 +670,11 @@ function ZoneEditor({
           label={t('اسم المنطقة', 'Zone name')}
           value={name}
           maxLength={80}
-          onChange={(e) => setName(e.target.value)}
+          error={fe.of('nameAr')}
+          onChange={(e) => {
+            fe.clear('nameAr');
+            setName(e.target.value);
+          }}
           placeholder={t('الرياض الكبرى', 'Greater Riyadh')}
         />
         <TextInput
@@ -572,15 +684,19 @@ function ZoneEditor({
           lang="en"
           value={nameEn}
           maxLength={80}
-          onChange={(e) => setNameEn(e.target.value)}
+          error={fe.of('nameEn')}
+          onChange={(e) => {
+            fe.clear('nameEn');
+            setNameEn(e.target.value);
+          }}
           placeholder="Greater Riyadh"
         />
-        <CoverageEditor regions={regions} onChange={setRegions} row={cover} onRow={setCover} />
+        <CoverageEditor regions={regions} onChange={setRegions} row={cover} onRow={setCover} error={fe.of('regions')} onEdit={() => fe.clear('regions')} />
 
         {!zone ? (
           <div className="vx-divider vx-editor">
             <span className="vx-label">{t('طريقة التسعير', 'Pricing method')}</span>
-            <RateFields draft={draft} onChange={setDraft} currency={currency} />
+            <RateFields draft={draft} onChange={setDraft} currency={currency} fe={rateFe} />
           </div>
         ) : null}
 
@@ -656,7 +772,7 @@ function ZoneEditor({
 // ---------------------------------------------------------------- المعاينة
 
 type PreviewResult =
-  | { ok: true; minor: bigint; minDays: number; maxDays: number; zone: string }
+  | { ok: true; minor: bigint; minDays: number; maxDays: number; zone: Pick<Zone, 'nameAr' | 'nameEn'> }
   | { ok: false; reason: 'uncovered' | 'norate' };
 
 /**
@@ -690,7 +806,7 @@ function previewQuote(zones: Zone[], addr: Region, itemsMinor: bigint, grams: nu
     .sort((a, b) => (a.minor < b.minor ? -1 : a.minor > b.minor ? 1 : 0));
   const cheapest = options[0];
   if (!cheapest) return { ok: false, reason: 'norate' };
-  return { ok: true, minor: cheapest.minor, minDays: cheapest.r.minDays, maxDays: cheapest.r.maxDays, zone: best.zone.nameAr };
+  return { ok: true, minor: cheapest.minor, minDays: cheapest.r.minDays, maxDays: cheapest.r.maxDays, zone: best.zone };
 }
 
 function Preview({ zones, currency }: { zones: Zone[]; currency: string }) {
@@ -771,7 +887,7 @@ function Preview({ zones, currency }: { zones: Zone[]; currency: string }) {
             <span className="num">
               {result.minDays}–{result.maxDays}
             </span>{' '}
-            {t(`أيام — من منطقة «${result.zone}».`, `days — from the “${result.zone}” zone.`)}
+            {t(`أيام — من منطقة «${result.zone.nameAr}».`, `days — from the “${nameIn('en', result.zone)}” zone.`)}
           </>
         ) : result.reason === 'uncovered' ? (
           <>
@@ -877,8 +993,8 @@ export default function ShippingZonesPage() {
       upsert(
         next,
         next.isActive
-          ? t(`فُعّلت ${next.nameAr}.`, `${next.nameAr} activated.`)
-          : t(`أُوقفت ${next.nameAr} — لا شراء من تغطيتها.`, `${next.nameAr} deactivated — no purchases from its coverage.`),
+          ? t(`فُعّلت ${next.nameAr}.`, `${nameIn('en', next)} activated.`)
+          : t(`أُوقفت ${next.nameAr} — لا شراء من تغطيتها.`, `${nameIn('en', next)} deactivated — no purchases from its coverage.`),
         false,
       );
       setError(null);
@@ -955,7 +1071,7 @@ export default function ShippingZonesPage() {
                         role="switch"
                         className="vx-switch"
                         aria-checked={z.isActive}
-                        aria-label={t(`${z.nameAr} مفعّلة`, `${z.nameAr} active`)}
+                        aria-label={t(`${z.nameAr} مفعّلة`, `${nameIn('en', z)} active`)}
                         disabled={toggling === z.id}
                         onClick={() => void toggleZone(z)}
                       />

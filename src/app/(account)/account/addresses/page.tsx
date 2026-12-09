@@ -17,6 +17,7 @@ import {
 import type { Translate } from '@/lib/i18n';
 import { toLatinDigits } from '@/lib/digits';
 import { useReturnTick } from '@/lib/fresh';
+import { focusFirstInvalid, splitApiError } from '@/lib/field-errors';
 
 const PHONE = /^\+?[0-9 ]{7,20}$/;
 const UNDO_MS = 6_000;
@@ -66,7 +67,11 @@ const fromAddress = (a: SavedAddress): FormState => ({
   isDefault: a.isDefault,
 });
 
-type Errors = Partial<Record<keyof FormState, string>>;
+type Errors = { [K in keyof FormState]?: string | undefined };
+/** حقول النموذج كما يسمّيها الخادم — رسالته تحت خانتها (1 ديسمبر 2026) */
+const FORM_KEYS = Object.keys(EMPTY) as (keyof FormState)[];
+/** ما يفحصه validate — خطؤه يُعاد حسابه مع كل تعديل */
+const CLIENT_CHECKED = new Set<keyof FormState>(['recipientName', 'phone', 'region', 'city', 'street']);
 
 /** التحقق نفسه في الخادم؛ هنا ليظهر الخطأ تحت حقله قبل الإرسال */
 function validate(f: FormState, t: Translate): Errors {
@@ -361,7 +366,13 @@ function AddressDrawer({
       const value = e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value;
       const next = { ...form, [key]: value };
       setForm(next);
-      if (submitted) setErrors(validate(next, t));
+      // فحص الواجهة يُعاد؛ وخطأ خادم على خانة لا تفحصها الواجهة (التسمية، الحي…) يبقى حتى تُعدَّل هي
+      if (submitted)
+        setErrors((prev) => {
+          const kept: Errors = {};
+          for (const k of FORM_KEYS) if (k !== key && prev[k] && !CLIENT_CHECKED.has(k)) kept[k] = prev[k];
+          return { ...kept, ...validate(next, t) };
+        });
     };
 
   /** المحافظة من القائمة؛ وتغيير البلد يفرغها — محافظة بلد آخر لا تبقى مختارة */
@@ -387,7 +398,10 @@ function AddressDrawer({
     setSubmitted(true);
     const e = validate(form, t);
     setErrors(e);
-    if (Object.keys(e).length > 0) return;
+    if (Object.keys(e).length > 0) {
+      focusFirstInvalid(dialog.current);
+      return;
+    }
     setBusy(true);
     setServerError(null);
     const { isDefault, ...fields } = form;
@@ -401,7 +415,11 @@ function AddressDrawer({
         : await api<SavedAddress>('/me/addresses', { method: 'POST', body });
       await onSaved(saved);
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : t('تعذّر حفظ العنوان.', "Couldn't save the address."));
+      // رسالة الحقل تحت خانته، والشريط لما لا يخصّ خانة
+      const { fields, banner } = splitApiError(err, FORM_KEYS, t('تعذّر حفظ العنوان.', "Couldn't save the address."));
+      setErrors(fields);
+      setServerError(banner);
+      focusFirstInvalid(dialog.current);
     } finally {
       setBusy(false);
     }
@@ -441,6 +459,7 @@ function AddressDrawer({
               hint={t('مثل: المنزل، العمل — تظهر على البطاقة وعند الدفع.', 'For example: Home, Work — shown on the card and at checkout.')}
               maxLength={40}
               value={form.label}
+              error={errors.label}
               onChange={set('label')}
             />
           </div>
@@ -464,7 +483,7 @@ function AddressDrawer({
             onChange={set('phone')}
             onBlur={blur('phone')}
           />
-          <Field label={t('البلد', 'Country')}>
+          <Field label={t('البلد', 'Country')} error={errors.country}>
             {(props) => (
               <select className="field__control" {...props} value={form.country} onChange={(e) => setRegion('', e.target.value)}>
                 {COUNTRIES.map((c) => (
@@ -485,7 +504,7 @@ function AddressDrawer({
             onChange={set('city')}
             onBlur={blur('city')}
           />
-          <TextInput label={t('الحي', 'Area')} optional maxLength={80} value={form.area} onChange={set('area')} />
+          <TextInput label={t('الحي', 'Area')} optional maxLength={80} value={form.area} error={errors.area} onChange={set('area')} />
           <div className="aa-drawer__wide">
             <TextInput
               label={t('الشارع', 'Street')}
@@ -497,8 +516,8 @@ function AddressDrawer({
               onBlur={blur('street')}
             />
           </div>
-          <TextInput label={t('المبنى', 'Building')} optional maxLength={40} value={form.building} onChange={set('building')} />
-          <TextInput label={t('الطابق', 'Floor')} optional maxLength={20} value={form.floor} onChange={set('floor')} />
+          <TextInput label={t('المبنى', 'Building')} optional maxLength={40} value={form.building} error={errors.building} onChange={set('building')} />
+          <TextInput label={t('الطابق', 'Floor')} optional maxLength={20} value={form.floor} error={errors.floor} onChange={set('floor')} />
           <div className="aa-drawer__wide">
             <TextInput
               label={t('علامة مميّزة', 'Landmark')}
@@ -506,6 +525,7 @@ function AddressDrawer({
               hint={t('ما يساعد المندوب على الوصول: قرب مسجد، مقابل صيدلية…', 'Anything that helps the courier find you: near a mosque, opposite a pharmacy…')}
               maxLength={200}
               value={form.landmark}
+              error={errors.landmark}
               onChange={set('landmark')}
             />
           </div>

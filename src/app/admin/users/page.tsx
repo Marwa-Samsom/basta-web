@@ -1,12 +1,14 @@
 'use client';
 
 import { Fragment, useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { useMe } from '@/components/admin-context';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { EmptyState, TextInput } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
@@ -78,6 +80,7 @@ export default function AdminUsersPage() {
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState<Record<string, string[]>>({});
   const [showGrant, setShowGrant] = useState(false);
+  const grantFe = useFieldErrors<'email' | 'permissions'>();
   if (!data || !perms) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
   // لا يُمنح ولا يُسحب إلا ما يحمله المدير نفسه — والمالك وحده فوق ذلك (الخادم يفرضه)
@@ -159,11 +162,19 @@ export default function AdminUsersPage() {
               'The person creates their account from the sign-up page first, then you grant it here. Two-step verification is mandatory on first sign-in.',
             )}
           </p>
-          <TextInput label={t('بريد الحساب', 'Account email')} dir="ltr" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <fieldset className="ac2-divider">
+          <TextInput
+            label={t('بريد الحساب', 'Account email')}
+            dir="ltr"
+            type="email"
+            value={email}
+            error={grantFe.of('email')}
+            onChange={(e) => (grantFe.clear('email'), setEmail(e.target.value))}
+          />
+          <fieldset className="ac2-divider" {...invalidProps('grant-permissions', grantFe.of('permissions'))}>
             <legend className="field__label">{t('الصلاحيات — كل صلاحية بشرحها', 'Permissions — each with its explanation')}</legend>
-            {checkboxes(picked, setPicked)}
+            {checkboxes(picked, (v) => (grantFe.clear('permissions'), setPicked(v)))}
           </fieldset>
+          <FieldError id="grant-permissions" message={grantFe.of('permissions')} />
           <div className="ac2-form__actions">
             <button
               type="button"
@@ -171,7 +182,17 @@ export default function AdminUsersPage() {
               disabled={act.busy || !email.includes('@') || picked.length === 0}
               onClick={() =>
                 void act.run(async () => {
-                  await api('/admin/users/grant', { method: 'POST', body: { email, permissions: picked } });
+                  await sendForm(
+                    grantFe,
+                    (path) => (path === 'email' ? 'email' : path.startsWith('permissions') ? 'permissions' : null),
+                    t('تعذّر منح الإدارة.', "Couldn't grant admin access."),
+                    () =>
+                      api('/admin/users/grant', { method: 'POST', body: { email, permissions: picked } }).catch((err: unknown) => {
+                        // «لا حساب بهذا البريد» (404) يخصّ خانة البريد ولا يسمّيها
+                        if (err instanceof ApiError && err.status === 404) throw new ApiError(err.status, err.message, err.code, { ...err.details, fields: { email: err.message } });
+                        throw err;
+                      }),
+                  );
                   setEmail('');
                   setPicked([]);
                   reload();
@@ -185,7 +206,7 @@ export default function AdminUsersPage() {
       ) : null}
 
       {shown.length === 0 ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setQ} />}
           icon="users"
           title={t('لا مستخدمين بهذه التصفية', 'No users match this filter')}
           actions={

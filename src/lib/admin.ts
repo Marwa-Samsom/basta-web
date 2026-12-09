@@ -91,7 +91,8 @@ export function useAdminList<T, Extra extends object = object>(
   key: (row: T) => string,
   paging: 'page' | 'offset' = 'page',
 ): {
-  data: ({ items: T[]; total: number } & Extra) | null;
+  /** didYouMean: «هل تقصد…؟» حين يرجع البحث بلا نتيجة (1 ديسمبر 2026) */
+  data: ({ items: T[]; total: number; didYouMean?: string[] } & Extra) | null;
   items: T[];
   total: number;
   error: string | null;
@@ -105,7 +106,7 @@ export function useAdminList<T, Extra extends object = object>(
   loadingMore: boolean;
   moreError: string | null;
 } {
-  const first = useAdminData<{ items: T[]; total: number } & Extra>(path);
+  const first = useAdminData<{ items: T[]; total: number; didYouMean?: string[] } & Extra>(path);
   const [extra, setExtra] = useState<{ path: string | null; pages: T[][] }>({ path: null, pages: [] });
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<{ path: string | null; message: string } | null>(null);

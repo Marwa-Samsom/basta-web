@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { digitsOnly, toLatinDigits } from '@/lib/digits';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Alert, ClearableInput, EmptyState, Field, MoreButton, PageHead, Spinner, TextArea, TextInput } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { ProductThumb } from '@/components/product-editor';
@@ -12,6 +13,7 @@ import { num } from '@/lib/catalog';
 import { counted, VARIANTS, type Counted } from '@/lib/arabic-count';
 import { useLocale, useT } from '@/components/locale';
 import { formatDate } from '@/lib/i18n';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface Row {
   productId: string;
@@ -163,6 +165,8 @@ export default function InventoryPage() {
                     : t('لا متغيّر نافد — مخزونك بخير.', 'No variant is out of stock — your stock is fine.')}
               </p>
               <p className="small muted">{t('جرّب تصفية أخرى أو ابحث برمز مختلف.', 'Try another filter or search for a different SKU.')}</p>
+              {/* «هل تقصد…؟» من مخزون هذا المتجر وحده (1 ديسمبر 2026) */}
+              <DidYouMean names={data?.didYouMean} locale={locale} onPick={setSearch} />
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
@@ -409,6 +413,8 @@ function AdjustDialog({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** خطأ كل خانة تحتها — الجرد والحركة خانة واحدة (setTo أو delta في الطلب) */
+  const fe = useFieldErrors<'value' | 'reason' | 'note' | 'lowStockThreshold'>();
 
   // نافذة حقيقية: التركيز يُحبس فيها، و Esc يغلقها، والصفحة خلفها خاملة
   useEffect(() => {
@@ -440,7 +446,19 @@ function AdjustDialog({
       });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('تعذّر تعديل الكمية.', 'Could not update the quantity.'));
+      setError(
+        fe.fromApi(
+          err,
+          (path) =>
+            path === 'setTo' || path === 'delta'
+              ? 'value'
+              : path === 'reason' || path === 'note' || path === 'lowStockThreshold'
+                ? path
+                : null,
+          t('تعذّر تعديل الكمية.', 'Could not update the quantity.'),
+        ),
+      );
+      fe.focusFirst(dialog.current);
     } finally {
       setBusy(false);
     }
@@ -500,6 +518,7 @@ function AdjustDialog({
                 onClick={() => {
                   setMode('count');
                   setValue(String(row.onHand));
+                  fe.clear('value');
                 }}
               >
                 {t('جرد: الكمية الموجودة الآن', 'Count: the quantity on hand now')}
@@ -511,6 +530,7 @@ function AdjustDialog({
                 onClick={() => {
                   setMode('event');
                   setValue('0');
+                  fe.clear('value');
                 }}
               >
                 {t('حركة: زيادة أو نقص', 'Movement: increase or decrease')}
@@ -531,7 +551,7 @@ function AdjustDialog({
                     'الكمية أقل من المحجوز لمشترين في الدفع — حرّر الحجز أو ارفع الكمية.',
                     'The quantity is below what is reserved for buyers at checkout — release the reservation or raise the quantity.',
                   )
-                : null
+                : fe.of('value')
             }
           >
             {(props) => (
@@ -542,7 +562,10 @@ function AdjustDialog({
                 {...props}
                 value={value}
                 // «٥» من لوحة عربية تصير 5 كبقية الخانات الرقمية — كانت تُمحى (VCAT-088)
-                onChange={(e) => setValue(toLatinDigits(e.target.value).replace(/[^\d-]/g, ''))}
+                onChange={(e) => {
+                  setValue(toLatinDigits(e.target.value).replace(/[^\d-]/g, ''));
+                  fe.clear('value');
+                }}
               />
             )}
           </Field>
@@ -551,28 +574,49 @@ function AdjustDialog({
             <span className="field__label" id={`${titleId}-reason`}>
               {t('السبب', 'Reason')}
             </span>
-            <div className="vp-pills" role="group" aria-labelledby={`${titleId}-reason`}>
+            <div
+              // الإطار الأحمر بالصنف: aria-invalid لا يُدعم على دور group
+              className={fe.of('reason') ? 'vp-pills field-invalid' : 'vp-pills'}
+              role="group"
+              aria-labelledby={`${titleId}-reason`}
+              aria-describedby={`${titleId}-reason-help`}
+            >
               {REASONS.map(([key, text, en]) => (
                 <button
                   key={key}
                   type="button"
                   className="vp-pill"
                   aria-pressed={reason === key}
-                  onClick={() => setReason(key)}
+                  onClick={() => {
+                    setReason(key);
+                    fe.clear('reason');
+                  }}
                 >
                   {t(text, en)}
                 </button>
               ))}
             </div>
-            <p className="field__hint">{t('يُقيَّد مع الحركة في سجل لا يُعدَّل.', 'Recorded with the movement in a log that cannot be edited.')}</p>
+            {fe.of('reason') ? (
+              <p className="field__error" id={`${titleId}-reason-help`} role="alert">
+                {fe.of('reason')}
+              </p>
+            ) : (
+              <p className="field__hint" id={`${titleId}-reason-help`}>
+                {t('يُقيَّد مع الحركة في سجل لا يُعدَّل.', 'Recorded with the movement in a log that cannot be edited.')}
+              </p>
+            )}
           </div>
 
           <TextArea
             label={t('ملاحظة', 'Note')}
             optional
             rows={2}
+            error={fe.of('note')}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              setNote(e.target.value);
+              fe.clear('note');
+            }}
           />
 
           <TextInput
@@ -581,8 +625,12 @@ function AdjustDialog({
             dir="ltr"
             inputMode="numeric"
             hint={t('يظهر «منخفض» حين ينزل الموجود إلى هذا الحد — كالتنبيه وقائمة المنتجات.', '“Low” shows when stock on hand drops to this level — like the alert and the product list.')}
+            error={fe.of('lowStockThreshold')}
             value={threshold}
-            onChange={(e) => setThreshold(digitsOnly(e.target.value))}
+            onChange={(e) => {
+              setThreshold(digitsOnly(e.target.value));
+              fe.clear('lowStockThreshold');
+            }}
           />
 
           {error ? <Alert tone="danger">{error}</Alert> : null}

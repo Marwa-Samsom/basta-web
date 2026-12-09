@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Feedback, Loading, MoreButton, SearchBox, SortButton } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -103,7 +104,7 @@ export default function AdminReturnsPage() {
         </header>
         {requests.items.length === 0 ? (
           searching ? (
-            <Empty icon="search" title={t('لا طلبات إرجاع بهذا البحث', 'No return requests match this search')} actions={clear} />
+            <Empty suggest={<DidYouMean names={requests.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا طلبات إرجاع بهذا البحث', 'No return requests match this search')} actions={clear} />
           ) : (
             <Empty icon="return" title={t('لا طلبات إرجاع', 'No return requests')}>
               {t('تظهر هنا طلبات الإرجاع حين يفتحها المشترون.', 'Return requests appear here when buyers open them.')}
@@ -182,7 +183,7 @@ export default function AdminReturnsPage() {
         </header>
         {refunds.items.length === 0 ? (
           searching ? (
-            <Empty icon="search" title={t('لا استردادات بهذا البحث', 'No refunds match this search')} actions={clear} />
+            <Empty suggest={<DidYouMean names={refunds.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا استردادات بهذا البحث', 'No refunds match this search')} actions={clear} />
           ) : (
             <Empty icon="wallet" title={t('لا استردادات', 'No refunds')}>
               {t('تظهر هنا المبالغ المعادة للمشترين بمرجع البوابة أو التحويل.', 'Amounts refunded to buyers appear here with the gateway or transfer reference.')}

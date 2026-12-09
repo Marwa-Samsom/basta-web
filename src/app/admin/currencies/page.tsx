@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton } from '@/components/admin';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
@@ -10,6 +10,7 @@ import { counted, type Counted } from '@/lib/arabic-count';
 import { money, when } from '@/lib/orders';
 import { CURRENCIES } from '@/lib/vendor';
 import { ClearableInput } from '@/components/ui';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface Data {
   spreadBps: number;
@@ -42,10 +43,13 @@ export default function AdminCurrenciesPage() {
   const [quote, setQuote] = useState('');
   const [rate, setRate] = useState('');
   const [source, setSource] = useState('');
+  const fe = useFieldErrors<'quote' | 'rate' | 'source'>();
   if (!data) return <Loading error={error} forbidden={forbidden} />;
 
   const base = data.currencies.find((c) => c.isBase)?.code ?? 'USD';
   const rateOk = /^\d+(\.\d{1,10})?$/.test(rate);
+  // السعر المكتوب بصيغة خاطئة: سببه تحته من أول حرف — كان إطاراً أحمر بلا سبب
+  const rateError = rate !== '' && !rateOk ? t('السعر عدد موجب حتى عشر خانات.', 'The rate is a positive number with up to ten decimal places.') : fe.of('rate');
   const nameOf = (c: Data['currencies'][number]) => (locale === 'en' ? (CURRENCIES.find((x) => x.code === c.code)?.nameEn ?? c.nameAr) : c.nameAr);
 
   return (
@@ -173,7 +177,7 @@ export default function AdminCurrenciesPage() {
           <h2 className="ac2-title">{t('أضف سعراً', 'Add a rate')}</h2>
           <label className="field">
             <span className="field__label">{t('الزوج', 'Pair')}</span>
-            <select className="field__control num" value={quote} onChange={(e) => setQuote(e.target.value)}>
+            <select className="field__control num" value={quote} onChange={(e) => (fe.clear('quote'), setQuote(e.target.value))} {...invalidProps('fx-quote', fe.of('quote'))}>
               <option value="">{t('اختر العملة', 'Choose currency')}</option>
               {data.currencies.filter((c) => c.code !== 'USD').map((c) => (
                 <option key={c.code} value={c.code}>
@@ -181,14 +185,31 @@ export default function AdminCurrenciesPage() {
                 </option>
               ))}
             </select>
+            <FieldError id="fx-quote" message={fe.of('quote')} />
           </label>
           <label className="field">
             <span className="field__label">{t('السعر — وحدات لكل دولار', 'Rate — units per US dollar')}</span>
-            <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" placeholder="3.7503" aria-invalid={rate !== '' && !rateOk} value={rate} onChange={(e) => setRate(e.target.value)} />
+            <ClearableInput
+              className="field__control num"
+              dir="ltr"
+              inputMode="decimal"
+              placeholder="3.7503"
+              value={rate}
+              onChange={(e) => (fe.clear('rate'), setRate(e.target.value))}
+              {...invalidProps('fx-rate', rateError)}
+            />
+            <FieldError id="fx-rate" message={rateError} />
           </label>
           <label className="field">
             <span className="field__label">{t('المصدر', 'Source')}</span>
-            <ClearableInput className="field__control" value={source} onChange={(e) => setSource(e.target.value)} placeholder={t('البنك المركزي', 'Central bank')} />
+            <ClearableInput
+              className="field__control"
+              value={source}
+              onChange={(e) => (fe.clear('source'), setSource(e.target.value))}
+              placeholder={t('البنك المركزي', 'Central bank')}
+              {...invalidProps('fx-source', fe.of('source'))}
+            />
+            <FieldError id="fx-source" message={fe.of('source')} />
           </label>
           <button
             type="button"
@@ -196,7 +217,7 @@ export default function AdminCurrenciesPage() {
             disabled={act.busy || !quote || !rateOk || source.trim().length < 2}
             onClick={() =>
               void act.run(async () => {
-                await api('/admin/fx-rates', { method: 'POST', body: { quote, rate, source } });
+                await sendForm(fe, ['quote', 'rate', 'source'], t('تعذّر إضافة السعر.', "Couldn't add the rate."), () => api('/admin/fx-rates', { method: 'POST', body: { quote, rate, source } }));
                 setRate('');
                 reload();
                 history.reload();

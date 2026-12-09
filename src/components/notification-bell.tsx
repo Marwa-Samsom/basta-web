@@ -7,6 +7,7 @@ import { when } from '@/lib/orders';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { useReturnTick } from '@/lib/fresh';
+import { LtrCodes } from '@/components/ltr-codes';
 
 interface Inbox {
   unread: number;
@@ -102,10 +103,12 @@ export function NotificationBell({ allHref = '/account/notifications' }: { allHr
             <div key={n.id} className="bell__item" data-unread={!n.readAt}>
               {n.link ? (
                 <Link href={n.link} onClick={() => setOpen(false)}>
-                  {n.body}
+                  <LtrCodes text={n.body} />
                 </Link>
               ) : (
-                <span>{n.body}</span>
+                <span>
+                  <LtrCodes text={n.body} />
+                </span>
               )}
               <span className="bell__when">{when(n.createdAt, locale)}</span>
             </div>

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
@@ -205,7 +206,7 @@ function MyOrders() {
         </div>
       ) : null}
       {rows && rows.length === 0 && filtered ? (
-        <EmptyState
+        <EmptyState suggest={<DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setSearch} />}
           icon="search"
           title={t('لا طلب يطابق', 'No matching orders')}
           actions={

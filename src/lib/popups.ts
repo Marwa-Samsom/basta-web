@@ -5,7 +5,7 @@
  * localStorage عبر localStore (try/catch، وذاكرة الصفحة حين يُحجب التخزين: تبقى النافذة لا
  * تتكرّر في هذا التبويب). ونوافذ لوحة المتجر يحفظها الخادم (مرة لكل متجر).
  */
-import { formatDate, type Locale, type Translate } from './i18n';
+import { formatDate, nameIn, textIn, type Locale, type Translate } from './i18n';
 import { daysAr } from './orders';
 import { localStore } from './storage';
 
@@ -14,9 +14,12 @@ export interface PopupView {
   kind: 'admin_vendor' | 'store_visitor' | 'campaign_visitor' | 'campaign_invite';
   title: string;
   body: string | null;
+  /** العنوان والنصّ بالإنجليزية إن كُتبا — بلاهما العربي (3 ديسمبر 2026) */
+  titleEn?: string | null;
+  bodyEn?: string | null;
   imageUrl: string | null;
   cta: { kind: string; label: string | null; href: string | null; code: string | null } | null;
-  campaign: { id: string; nameAr: string; startsAt: string; endsAt: string } | null;
+  campaign: { id: string; nameAr: string; nameEn?: string | null; startsAt: string; endsAt: string } | null;
   frequency: 'weekly' | 'once' | 'vendor';
   /** إعلان رمز خصم العمولة بنصّه الأصلي — يُكتب بلغة الصفحة (27 نوفمبر 2026) */
   commissionCode?: { code: string; pointsBps: number; durationDays: number; endsAt: string | null } | null;
@@ -46,13 +49,14 @@ export function popupText(p: PopupView, t: Translate, locale: Locale): { title: 
   if (p.kind === 'campaign_invite' && p.campaign) {
     const from = day(p.campaign.startsAt, locale);
     const to = day(p.campaign.endsAt, locale);
+    const name = nameIn(locale, p.campaign);
     return {
-      title: t(`${p.campaign.nameAr} من ${from} إلى ${to}`, `${p.campaign.nameAr} from ${from} to ${to}`),
+      title: t(`${name} من ${from} إلى ${to}`, `${name} from ${from} to ${to}`),
       body: t('شارك بكوبون لمتجرك', 'Take part with a coupon for your shop'),
     };
   }
   if (p.kind === 'campaign_visitor' && p.campaign) {
-    return { title: p.campaign.nameAr, body: t(`العروض حتى ${day(p.campaign.endsAt, locale)}`, `Offers until ${day(p.campaign.endsAt, locale)}`) };
+    return { title: nameIn(locale, p.campaign), body: t(`العروض حتى ${day(p.campaign.endsAt, locale)}`, `Offers until ${day(p.campaign.endsAt, locale)}`) };
   }
   if (p.commissionCode) {
     const c = p.commissionCode;
@@ -66,7 +70,7 @@ export function popupText(p: PopupView, t: Translate, locale: Locale): { title: 
       ),
     };
   }
-  return { title: p.title, body: p.body };
+  return { title: textIn(locale, p.title, p.titleEn), body: textIn(locale, p.body, p.bodyEn) };
 }
 
 /** نصّ الزرّ: ما كتبه صاحب النافذة، وإلا الافتراضي لنوعه */

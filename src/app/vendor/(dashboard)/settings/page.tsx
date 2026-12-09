@@ -7,6 +7,7 @@ import { SecurityPanel, SessionsPanel, type Profile } from '@/components/account
 import { Icon, type IconName } from '@/components/icons';
 import { Alert, PageHead, Spinner, TextInput } from '@/components/ui';
 import { api, session } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 import { useReturnTick } from '@/lib/fresh';
 import { CURRENCIES, useOnboarding } from '@/lib/vendor';
 import { useLocale, useT } from '@/components/locale';
@@ -75,6 +76,8 @@ function BanksTab() {
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
+  const fe = useFieldErrors<keyof typeof EMPTY_FORM>();
   const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
   const returned = useReturnTick();
   const [busy, setBusy] = useState<string | null>(null);
@@ -101,8 +104,10 @@ function BanksTab() {
     );
   }
 
-  const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    fe.clear(k);
     setForm({ ...form, [k]: e.target.value });
+  };
 
   async function run(key: string, fn: () => Promise<void>): Promise<void> {
     setBusy(key);
@@ -120,17 +125,26 @@ function BanksTab() {
   const add = (event: React.FormEvent) => {
     event.preventDefault();
     void run('add', async () => {
-      const created = await api<Bank>('/vendor/bank-accounts', {
-        method: 'POST',
-        body: {
-          holderName: form.holderName.trim(),
-          iban: form.iban.trim(),
-          bankName: form.bankName.trim(),
-          ...(form.swift.trim() ? { swift: form.swift.trim() } : {}),
-          password: form.password,
-          ...(totp ? { code: form.code.trim() } : {}),
-        },
-      });
+      fe.reset();
+      let created: Bank;
+      try {
+        created = await api<Bank>('/vendor/bank-accounts', {
+          method: 'POST',
+          body: {
+            holderName: form.holderName.trim(),
+            iban: form.iban.trim(),
+            bankName: form.bankName.trim(),
+            ...(form.swift.trim() ? { swift: form.swift.trim() } : {}),
+            password: form.password,
+            ...(totp ? { code: form.code.trim() } : {}),
+          },
+        });
+      } catch (err) {
+        // ما يخصّ خانة يظهر تحتها؛ والباقي للشريط. رسالة فارغة = كل شيء على خانته فلا شريط
+        const banner = fe.fromApi(err, ['holderName', 'iban', 'bankName', 'swift', 'password', 'code'], t('تعذّرت إضافة الحساب.', "Couldn't add the account."));
+        fe.focusFirst();
+        throw new Error(banner ?? '');
+      }
       setItems((prev) => [...(prev ?? []), created]);
       setForm(EMPTY_FORM);
       setAdding(false);
@@ -265,10 +279,11 @@ function BanksTab() {
               label={t('اسم صاحب الحساب', 'Account holder name')}
               hint={t('كما هو لدى البنك', 'As it appears at the bank')}
               required
+              error={fe.of('holderName')}
               value={form.holderName}
               onChange={set('holderName')}
             />
-            <TextInput label={t('اسم البنك', 'Bank name')} required value={form.bankName} onChange={set('bankName')} />
+            <TextInput label={t('اسم البنك', 'Bank name')} required error={fe.of('bankName')} value={form.bankName} onChange={set('bankName')} />
             <TextInput
               label={t('رقم الآيبان', 'IBAN')}
               required
@@ -277,14 +292,18 @@ function BanksTab() {
               autoComplete="off"
               spellCheck={false}
               placeholder="SA03 8000 0000 6080 1016 7519"
+              error={fe.of('iban')}
               value={form.iban}
-              onChange={(e) => setForm({ ...form, iban: toLatinDigits(e.target.value) })}
+              onChange={(e) => {
+                fe.clear('iban');
+                setForm({ ...form, iban: toLatinDigits(e.target.value) });
+              }}
             />
-            <TextInput label={t('رمز السويفت', 'SWIFT code')} optional dir="ltr" className="field__control ac-mono" maxLength={11} value={form.swift} onChange={set('swift')} />
+            <TextInput label={t('رمز السويفت', 'SWIFT code')} optional dir="ltr" className="field__control ac-mono" maxLength={11} error={fe.of('swift')} value={form.swift} onChange={set('swift')} />
           </div>
           <div className="vs-form__proof">
             <span className="vx-label">{t('أكّد أنك صاحب الحساب', "Confirm it's you")}</span>
-            <TextInput label={t('كلمة المرور', 'Password')} type="password" autoComplete="current-password" dir="ltr" required value={form.password} onChange={set('password')} />
+            <TextInput label={t('كلمة المرور', 'Password')} type="password" autoComplete="current-password" dir="ltr" required error={fe.of('password')} value={form.password} onChange={set('password')} />
             {totp ? (
               <TextInput
                 label={t('رمز التطبيق أو رمز استعادة', 'Authenticator code or recovery code')}
@@ -294,6 +313,7 @@ function BanksTab() {
                 placeholder="000000"
                 maxLength={11}
                 required
+                error={fe.of('code')}
                 value={form.code}
                 onChange={set('code')}
               />
@@ -309,6 +329,7 @@ function BanksTab() {
               onClick={() => {
                 setAdding(false);
                 setForm(EMPTY_FORM);
+                fe.reset();
               }}
             >
               {t('إلغاء', 'Cancel')}

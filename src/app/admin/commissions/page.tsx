@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { AdminHeader, Feedback, Loading, MoreButton, SearchBox } from '@/components/admin';
+import { DidYouMean } from '@/components/did-you-mean';
+import { AdminHeader, Feedback, FieldError, Loading, MoreButton, SearchBox, invalidProps, sendForm } from '@/components/admin';
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
@@ -10,6 +11,9 @@ import { pct, useAction, useAdminData, useAdminList, VENDOR_STATUS, VENDOR_STATU
 import { when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { CommissionCodes } from './commission-codes';
+import { useFieldErrors } from '@/lib/field-errors';
+
+type RuleKey = 'scope' | 'vendorId' | 'rate';
 
 interface Rule {
   id: string;
@@ -62,12 +66,13 @@ export default function AdminCommissionsPage() {
   const [targetName, setTargetName] = useState('');
   const [vendorSearch, setVendorSearch] = useState('');
   const vq = new URLSearchParams({ limit: String(PICK), ...(vendorSearch.trim() ? { search: vendorSearch.trim() } : {}) });
-  const { data: vendors, error: vendorsError } = useAdminData<{ items: VendorItem[]; total: number }>(
+  const { data: vendors, error: vendorsError } = useAdminData<{ items: VendorItem[]; total: number; didYouMean?: string[] }>(
     scope === 'vendor' ? `/admin/finance/commissions/vendors?${vq}` : null,
   );
   const [rate, setRate] = useState('');
   const formRef = useRef<HTMLElement | null>(null);
   const rateRef = useRef<HTMLInputElement | null>(null);
+  const fe = useFieldErrors<RuleKey>();
 
   if (!data) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
@@ -88,10 +93,17 @@ export default function AdminCommissionsPage() {
   const save = () =>
     act.run(async () => {
       const bps = Math.round(Number(rate) * 100);
-      await api('/admin/finance/commissions', {
-        method: 'POST',
-        body: { scope, rateBps: bps, ...(scope === 'vendor' ? { vendorId: target } : {}) },
-      });
+      await sendForm(
+        fe,
+        (path) => (path === 'rateBps' ? 'rate' : path === 'scope' || path === 'vendorId' ? path : null),
+        t('تعذّر اعتماد النسبة.', "Couldn't approve the rate."),
+        () =>
+          api('/admin/finance/commissions', {
+            method: 'POST',
+            body: { scope, rateBps: bps, ...(scope === 'vendor' ? { vendorId: target } : {}) },
+          }),
+        formRef.current,
+      );
       setRate('');
       reload();
     }, t('سُجّلت النسبة الجديدة وأُنهيت السابقة. الطلبات السابقة لم تتغيّر.', 'The new rate is recorded and the previous one has ended. Past orders are unchanged.'));
@@ -198,9 +210,13 @@ export default function AdminCommissionsPage() {
         {!hasCustom ? (
           <p className="ac2-section-empty">{t('كل المتاجر على النسبة العامة.', 'All shops are on the general rate.')}</p>
         ) : shownCustom.length === 0 ? (
-          <p className="ac2-section-empty">
-            {t('لا نسبة خاصة لمتجر بهذا الاسم — ابحث عنه في «نسبة جديدة» لتعطيه واحدة.', 'No custom rate for a shop with this name — search for it in “New rate” to give it one.')}
-          </p>
+          <div className="ac2-section-empty">
+            <p>
+              {t('لا نسبة خاصة لمتجر بهذا الاسم — ابحث عنه في «نسبة جديدة» لتعطيه واحدة.', 'No custom rate for a shop with this name — search for it in “New rate” to give it one.')}
+            </p>
+            {/* «هل تقصد…؟» من المتاجر التي لها نسبة خاصة (1 ديسمبر 2026) */}
+            <DidYouMean names={list.data?.didYouMean} locale={locale} onPick={setRuleSearch} />
+          </div>
         ) : (
           <>
             <div className="table-wrap" tabIndex={0} role="region" aria-label={t('نسب المتاجر', 'Shop rates')}>
@@ -253,10 +269,16 @@ export default function AdminCommissionsPage() {
         <div className="ac2-form">
           <label className="field">
             <span className="field__label">{t('النطاق', 'Scope')}</span>
-            <select className="field__control" value={scope} onChange={(e) => (setScope(e.target.value as typeof scope), setTarget(''), setTargetName(''))}>
+            <select
+              className="field__control"
+              value={scope}
+              onChange={(e) => (fe.reset(), setScope(e.target.value as typeof scope), setTarget(''), setTargetName(''))}
+              {...invalidProps('rule-scope', fe.of('scope'))}
+            >
               <option value="global">{t('عامة — كل المنصّة', 'General — whole platform')}</option>
               <option value="vendor">{t('خاصة بمتجر', 'Custom for a shop')}</option>
             </select>
+            <FieldError id="rule-scope" message={fe.of('scope')} />
           </label>
           {scope === 'vendor' ? (
             <div className="field ac2-form__wide">
@@ -275,10 +297,12 @@ export default function AdminCommissionsPage() {
                   className="field__control"
                   value={target}
                   onChange={(e) => {
+                    fe.clear('vendorId');
                     setTarget(e.target.value);
                     setTargetName(e.target.selectedOptions[0]?.text ?? '');
                   }}
                   aria-labelledby="commission-vendor"
+                  {...invalidProps('rule-vendor', fe.of('vendorId'))}
                 >
                   <option value="">
                     {!vendors
@@ -297,11 +321,24 @@ export default function AdminCommissionsPage() {
                   ))}
                 </select>
               </div>
+              {/* «هل تقصد…؟» حين لا متجر بالبحث (1 ديسمبر 2026) */}
+              <DidYouMean names={vendors?.didYouMean} locale={locale} onPick={setVendorSearch} />
+              <FieldError id="rule-vendor" message={fe.of('vendorId')} />
             </div>
           ) : null}
           <label className="field">
             <span className="field__label">{t('النسبة %', 'Rate %')}</span>
-            <ClearableInput ref={rateRef} className="field__control num" inputMode="decimal" dir="ltr" placeholder="3" value={rate} onChange={(e) => setRate(e.target.value)} />
+            <ClearableInput
+              ref={rateRef}
+              className="field__control num"
+              inputMode="decimal"
+              dir="ltr"
+              placeholder="3"
+              value={rate}
+              onChange={(e) => (fe.clear('rate'), setRate(e.target.value))}
+              {...invalidProps('rule-rate', fe.of('rate'))}
+            />
+            <FieldError id="rule-rate" message={fe.of('rate')} />
           </label>
           <div className="ac2-form__actions">
             <button

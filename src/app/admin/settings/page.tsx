@@ -12,6 +12,7 @@ import { daysAr, when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { COUNTRIES as COUNTRY_NAMES } from '@/lib/vendor';
+import { useFieldErrors } from '@/lib/field-errors';
 
 interface Setting {
   key: string;
@@ -94,12 +95,18 @@ export default function AdminSettingsPage() {
   const ask = useConfirm();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [tax, setTax] = useState({ country: 'SA', rate: '', inclusive: false });
+  // خطأ كل إعداد تحت صفّه بمفتاحه، لا في الشريط — والخادم يسمّي خانته «value» لأن الطلب لإعداد واحد
+  const fe = useFieldErrors<string>();
+  const taxFe = useFieldErrors<'rate'>();
   if (!data) return <Loading error={error} forbidden={forbidden} />;
 
+  // صفّ الإعداد وحده: خانة إعداد آخر فيها خطأ لا تأخذ المؤشّر
+  const rowOf = (s: Setting) => document.getElementById(`setting-${s.key}`);
   const save = async (s: Setting) => {
     const raw = draft[s.key] ?? '';
     const value = s.kind === 'int' ? intValue(s, raw) : raw;
-    if (value === null) return;
+    // القيمة غير الصالحة رسالتها تحت صفّها من أول حرف: الحفظ يأخذ إليها ولا يرسل
+    if (value === null) return fe.focusFirst(rowOf(s));
     const returnDays = Number(data.settings.find((x) => x.key === 'return_window_days')?.value ?? 0);
     const warning = s.key === 'hold_period_days' && typeof value === 'number' ? holdWarning(value, returnDays, locale) : null;
     const sure = await ask({
@@ -121,7 +128,15 @@ export default function AdminSettingsPage() {
     });
     if (!sure) return;
     void act.run(async () => {
-      await api(`/admin/settings/${s.key}`, { method: 'PUT', body: { value } });
+      try {
+        await api(`/admin/settings/${s.key}`, { method: 'PUT', body: { value } });
+      } catch (err) {
+        const banner = fe.fromApi(err, (path) => (path === 'value' ? s.key : null), t('تعذّر حفظ الإعداد.', "Couldn't save the setting."));
+        fe.focusFirst(rowOf(s));
+        // ما خصّ الإعداد صار تحت صفّه؛ الباقي وحده للشريط، والفارغ لا يرسم شريطاً
+        throw new Error(banner ?? '');
+      }
+      fe.reset();
       setDraft(({ [s.key]: _, ...rest }) => rest);
       reload();
     }, t('حُفظ الإعداد.', 'Setting saved.'));
@@ -139,14 +154,23 @@ export default function AdminSettingsPage() {
   const row = (s: Setting) => {
     const changed = draft[s.key] !== undefined && draft[s.key] !== String(s.value ?? '');
     const invalid = s.kind === 'int' && changed && intValue(s, draft[s.key] ?? '') === null;
+    // خطأ الخادم لهذا الإعداد (صيغة الآيبان، عملة موقوفة…) — يُعرض حيث يُعرض فحص الواجهة
+    const serverError = invalid ? undefined : fe.of(s.key);
+    const errorId = invalid || serverError ? `${s.key}-error` : undefined;
+    const edit = (v: string) => {
+      fe.clear(s.key);
+      setDraft({ ...draft, [s.key]: v });
+    };
     const stored = brokenStored(s);
     return (
-      <div key={s.key} className="ac2-setting">
+      <div key={s.key} id={`setting-${s.key}`} className="ac2-setting">
         <div className="ac2-setting__row">
           <span className="ac2-setting__label">
             <span className="ac2-setting__name">{s.labelAr}</span>
             <span className="ac2-setting__key">{s.key}</span>
           </span>
+          {/* الخانة وسبب خطئها معاً: السبب تحت الخانة نفسها لا في آخر السطر (1 ديسمبر 2026) */}
+          <span className="ac2-setting__control">
           {s.kind === 'int' ? (
             <span className="ac2-unit">
               <ClearableInput
@@ -155,10 +179,10 @@ export default function AdminSettingsPage() {
                 inputMode="numeric"
                 placeholder={`${s.min}–${s.max}`}
                 value={draft[s.key] ?? String(s.value ?? '')}
-                onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })}
+                onChange={(e) => edit(e.target.value)}
                 aria-label={s.labelAr}
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? `${s.key}-error` : undefined}
+                aria-invalid={invalid || Boolean(serverError) || undefined}
+                aria-describedby={errorId}
               />
               {s.unit ? <span className="ac2-unit__suffix">{s.unit}</span> : null}
             </span>
@@ -169,11 +193,20 @@ export default function AdminSettingsPage() {
               maxLength={s.maxLength}
               placeholder={s.hint ?? ''}
               value={draft[s.key] ?? String(s.value ?? '')}
-              onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })}
+              onChange={(e) => edit(e.target.value)}
               aria-label={s.labelAr}
+              aria-invalid={Boolean(serverError) || undefined}
+              aria-describedby={errorId}
             />
           ) : (
-            <select className="field__control ac2-setting__select" value={draft[s.key] ?? String(s.value ?? '')} onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })} aria-label={s.labelAr}>
+            <select
+              className="field__control ac2-setting__select"
+              value={draft[s.key] ?? String(s.value ?? '')}
+              onChange={(e) => edit(e.target.value)}
+              aria-label={s.labelAr}
+              aria-invalid={Boolean(serverError) || undefined}
+              aria-describedby={errorId}
+            >
               {(s.options ?? []).map((o) => (
                 <option key={o} value={o}>
                   {o === 'platform' ? t('المنصة', 'Platform') : o === 'vendor' ? t('البائع', 'Seller') : o}
@@ -181,19 +214,24 @@ export default function AdminSettingsPage() {
               ))}
             </select>
           )}
+          {invalid ? (
+            <span id={`${s.key}-error`} className="field__error" role="alert">
+              {t('اكتب رقماً صحيحاً من', 'Enter a whole number from')} <bdi className="num">{s.min}</bdi> {t('إلى', 'to')} <bdi className="num">{s.max}</bdi>.
+            </span>
+          ) : serverError ? (
+            <span id={`${s.key}-error`} className="field__error" role="alert">
+              {serverError}
+            </span>
+          ) : null}
+          </span>
           <button type="button" className={`btn btn--sm ${changed && !invalid ? 'btn--primary' : 'btn--secondary'}`} disabled={act.busy || !changed || invalid} onClick={() => void save(s)}>
             {t('حفظ', 'Save')}
           </button>
         </div>
-        {invalid ? (
-          <span id={`${s.key}-error`} className="field__error" role="alert">
-            {t('اكتب رقماً صحيحاً من', 'Enter a whole number from')} <bdi className="num">{s.min}</bdi> {t('إلى', 'to')} <bdi className="num">{s.max}</bdi>.
-          </span>
-        ) : null}
         <span className="ac2-setting__now">
           {t('الحالي:', 'Current:')}{' '}
           {stored !== null ? (
-            <bdi>«{stored}»</bdi>
+            <bdi>{t('«', '“')}{stored}{t('»', '”')}</bdi>
           ) : (
             <>
               {/* خطّ الأرقام للرقم وحده: اسم المستفيد أو البنك بخطّه كان يتباعد «شركة  بسطة  للتجارة» (1 ديسمبر 2026) */}
@@ -320,7 +358,23 @@ export default function AdminSettingsPage() {
               </label>
               <label className="field">
                 <span className="field__label">{t('النسبة %', 'Rate %')}</span>
-                <ClearableInput className="field__control num" dir="ltr" inputMode="decimal" value={tax.rate} onChange={(e) => setTax({ ...tax, rate: e.target.value })} />
+                <ClearableInput
+                  className="field__control num"
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={tax.rate}
+                  onChange={(e) => {
+                    taxFe.clear('rate');
+                    setTax({ ...tax, rate: e.target.value });
+                  }}
+                  aria-invalid={taxFe.has('rate') || undefined}
+                  aria-describedby={taxFe.has('rate') ? 'tax-rate-error' : undefined}
+                />
+                {taxFe.of('rate') ? (
+                  <span className="field__error" id="tax-rate-error" role="alert">
+                    {taxFe.of('rate')}
+                  </span>
+                ) : null}
               </label>
             </div>
             <label className="ac2-check">
@@ -341,7 +395,14 @@ export default function AdminSettingsPage() {
                 });
                 if (!sure) return;
                 void act.run(async () => {
-                  await api(`/admin/taxes/${tax.country}`, { method: 'PUT', body: { rateBps: Math.round(Number(tax.rate) * 100), isPriceInclusive: tax.inclusive } });
+                  try {
+                    await api(`/admin/taxes/${tax.country}`, { method: 'PUT', body: { rateBps: Math.round(Number(tax.rate) * 100), isPriceInclusive: tax.inclusive } });
+                  } catch (err) {
+                    const banner = taxFe.fromApi(err, (path) => (path === 'rateBps' ? 'rate' : null), t('تعذّر اعتماد الضريبة.', "Couldn't apply the tax."));
+                    taxFe.focusFirst();
+                    throw new Error(banner ?? '');
+                  }
+                  taxFe.reset();
                   setTax({ ...tax, rate: '' });
                   reload();
                 }, t('سُجّلت الضريبة الجديدة.', 'New tax recorded.'));

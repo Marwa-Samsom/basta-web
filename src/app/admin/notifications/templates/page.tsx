@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { AdminHeader, Feedback, Loading } from '@/components/admin';
+import { AdminHeader, Feedback, FieldError, Loading, invalidProps, sendForm } from '@/components/admin';
 import { Icon, type IconName } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { ClearableInput, TextInput } from '@/components/ui';
@@ -10,6 +10,7 @@ import { useAction, useAdminData } from '@/lib/admin';
 import { counted, type Counted } from '@/lib/arabic-count';
 import { localized } from '@/lib/i18n';
 import { when } from '@/lib/orders';
+import { useFieldErrors } from '@/lib/field-errors';
 
 /** «متغيّر واحد مجهول…»، «متغيّران مجهولان…»، «3 متغيّرات مجهولة…» — لا «3 متغيّر مجهول» */
 const UNKNOWN: Counted = {
@@ -232,11 +233,13 @@ function Editor({
   const [reviewer, setReviewer] = useState('');
   const [sent, setSent] = useState<{ status: string; recipient: string | null; deliveryRef: string | null; error: string | null } | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const fe = useFieldErrors<'subject' | 'body' | 'reviewer'>();
 
   const render = (text: string) => text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, v: string) => sample[v] ?? `{{${v}}}`);
   const insert = (v: string) => {
     const el = bodyRef.current;
     const token = `{{${v}}}`;
+    fe.clear('body');
     if (!el) return setBody((b) => b + token);
     const s = el.selectionStart ?? body.length;
     setBody(body.slice(0, s) + token + body.slice(el.selectionEnd ?? s));
@@ -299,7 +302,8 @@ function Editor({
             dir={dir}
             lang={lang}
             readOnly={locked}
-            onChange={(e) => setSubject(e.target.value)}
+            error={fe.of('subject')}
+            onChange={(e) => (fe.clear('subject'), setSubject(e.target.value))}
           />
         ) : null}
         <div className="field">
@@ -309,7 +313,19 @@ function Editor({
             </label>
             <span className="ac2-counter">{render(body).length}</span>
           </span>
-          <textarea id={bodyId} ref={bodyRef} className="field__control" dir={dir} lang={lang} rows={channel.code === 'email' ? 10 : 6} value={body} readOnly={locked} onChange={(e) => setBody(e.target.value)} />
+          <textarea
+            id={bodyId}
+            ref={bodyRef}
+            className="field__control"
+            dir={dir}
+            lang={lang}
+            rows={channel.code === 'email' ? 10 : 6}
+            value={body}
+            readOnly={locked}
+            onChange={(e) => (fe.clear('body'), setBody(e.target.value))}
+            {...invalidProps(bodyId, fe.of('body'))}
+          />
+          <FieldError id={bodyId} message={fe.of('body')} />
           {channel.code === 'sms' ? (
             <span className="field__hint">
               {lang === 'en'
@@ -351,7 +367,9 @@ function Editor({
               disabled={act.busy || !dirty || body.trim().length < 5}
               onClick={() =>
                 void act.run(async () => {
-                  await api(`/admin/notifications/templates/${event.code}/${channel.code}`, { method: 'PUT', body: { subject: subject || undefined, body, isEnabled: enabled, locale: lang } });
+                  await sendForm(fe, ['subject', 'body'], t('تعذّر حفظ القالب.', "Couldn't save the template."), () =>
+                    api(`/admin/notifications/templates/${event.code}/${channel.code}`, { method: 'PUT', body: { subject: subject || undefined, body, isEnabled: enabled, locale: lang } }),
+                  );
                   onSaved();
                 }, t('حُفظ القالب — يحتاج مراجعة لغوية قبل اعتماده.', 'Template saved — it needs a language review before it is approved.'))
               }
@@ -397,7 +415,8 @@ function Editor({
                   aria-label={t('اسم المراجِع', 'Reviewer name')}
                   placeholder={t('اسم المراجِع', 'Reviewer name')}
                   value={reviewer}
-                  onChange={(e) => setReviewer(e.target.value)}
+                  onChange={(e) => (fe.clear('reviewer'), setReviewer(e.target.value))}
+                  {...invalidProps(`${bodyId}-reviewer`, fe.of('reviewer'))}
                 />
                 <button
                   type="button"
@@ -405,7 +424,9 @@ function Editor({
                   disabled={act.busy || reviewer.trim().length < 2 || dirty}
                   onClick={() =>
                     void act.run(async () => {
-                      await api(`/admin/notifications/templates/${event.code}/${channel.code}/review`, { method: 'POST', body: { reviewer: reviewer.trim(), locale: lang } });
+                      await sendForm(fe, ['reviewer'], t('تعذّر تسجيل المراجعة.', "Couldn't record the review."), () =>
+                        api(`/admin/notifications/templates/${event.code}/${channel.code}/review`, { method: 'POST', body: { reviewer: reviewer.trim(), locale: lang } }),
+                      );
                       onSaved();
                     }, t('سُجّلت المراجعة.', 'Review recorded.'))
                   }
@@ -414,6 +435,9 @@ function Editor({
                   {t('راجعتُ النص لغوياً', 'I reviewed the language')}
                 </button>
               </div>
+            ) : null}
+            {!template.reviewedAt ? (
+              <FieldError id={`${bodyId}-reviewer`} message={fe.of('reviewer')} />
             ) : null}
           </div>
         ) : null}

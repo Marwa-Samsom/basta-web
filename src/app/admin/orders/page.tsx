@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, Suspense, useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Feedback, Loading, MoreButton, ReasonButton, SearchBox, SortButton, Tabs } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -146,7 +147,7 @@ function OrdersInner() {
       {!data ? (
         <Loading error={error} forbidden={forbidden} onRetry={reload} />
       ) : data.items.length === 0 ? (
-        <Empty
+        <Empty suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
           icon="truck"
           title={due ? t('لا طلب قاربت مهلة قبوله', 'No order is near its acceptance deadline') : t('لا طلبات بهذه التصفية', 'No orders match this filter')}
           actions={

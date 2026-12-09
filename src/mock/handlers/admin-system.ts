@@ -1,4 +1,4 @@
-import { del, fail, get, MockReply, patch, post, put, textFile, type MockRequest } from '../core';
+import { del, fail, failField, get, MockReply, patch, post, put, textFile, type MockRequest } from '../core';
 import { isPublic, matches, paginate, shopById, upload } from '../helpers';
 import { daysAgo, DEMO_USER, NOW, type Attribute } from '../seed';
 import {
@@ -457,7 +457,7 @@ function campaignFields(c: AdminCampaign, b: Record<string, unknown>): void {
 
 post('/admin/campaigns', (req) => {
   const b = req.body ?? {};
-  if (!str(b['nameAr']).trim()) return fail(400, en(req) ? 'Write the campaign name.' : 'اكتب اسم الحملة.');
+  if (!str(b['nameAr']).trim()) return failField(400, en(req) ? 'Write the campaign name.' : 'اكتب اسم الحملة.', 'nameAr');
   const c: AdminCampaign = {
     id: newId(),
     nameAr: '',
@@ -524,6 +524,8 @@ const popupRow = (p: AdminPopup) => {
     kind: p.kind,
     titleAr: p.titleAr,
     bodyAr: p.bodyAr,
+    titleEn: p.titleEn ?? null,
+    bodyEn: p.bodyEn ?? null,
     imageKey: p.imageKey,
     imageUrl: p.imageUrl,
     thumbUrl: p.imageUrl,
@@ -559,6 +561,8 @@ post('/admin/popups/image', (req) => uploaded(req, 'popups/winter'));
 function popupFields(p: AdminPopup, b: Record<string, unknown>): void {
   if (typeof b['titleAr'] === 'string') p.titleAr = b['titleAr'].trim();
   if ('bodyAr' in b) p.bodyAr = strOrNull(b['bodyAr']);
+  if ('titleEn' in b) p.titleEn = strOrNull(b['titleEn']);
+  if ('bodyEn' in b) p.bodyEn = strOrNull(b['bodyEn']);
   if ('imageKey' in b) {
     const key = strOrNull(b['imageKey']);
     p.imageKey = key;
@@ -577,7 +581,7 @@ function popupFields(p: AdminPopup, b: Record<string, unknown>): void {
 
 post('/admin/popups', (req) => {
   const b = req.body ?? {};
-  if (str(b['titleAr']).trim().length < 3) return fail(400, en(req) ? 'Write a title.' : 'اكتب عنواناً.');
+  if (str(b['titleAr']).trim().length < 3) return failField(400, en(req) ? 'Write a title.' : 'اكتب عنواناً.', 'titleAr');
   const p: AdminPopup = {
     id: newId(),
     kind: 'admin_vendor',
@@ -767,7 +771,7 @@ function pageBody(req: MockRequest) {
 post('/admin/pages', (req) => {
   const v = pageBody(req);
   if (!v.slug || !v.titleAr) return fail(400, en(req) ? 'Title and slug are required.' : 'العنوان والمعرّف النصّي مطلوبان.');
-  if (db().adminPages.some((p) => p.slug === v.slug)) return fail(409, en(req) ? 'That slug is already used.' : 'المعرّف مستعمل لصفحة أخرى.');
+  if (db().adminPages.some((p) => p.slug === v.slug)) return failField(409, en(req) ? 'That slug is already used.' : 'المعرّف مستعمل لصفحة أخرى.', 'slug');
   const page = { id: newId(), ...v, updatedAt: nowIso(), slugLocked: false };
   db().adminPages.unshift(page);
   audit('page.save', 'CmsPage', page.id, null, { slug: v.slug, isPublished: v.isPublished });
@@ -779,7 +783,7 @@ put('/admin/pages/:id', (req) => {
   const page = db().adminPages.find((p) => p.id === req.params['id']);
   if (!page) return notFound(req);
   const v = pageBody(req);
-  if (!v.titleAr) return fail(400, en(req) ? 'Write the title.' : 'اكتب العنوان.');
+  if (!v.titleAr) return failField(400, en(req) ? 'Write the title.' : 'اكتب العنوان.', 'titleAr');
   const before = { titleAr: page.titleAr, isPublished: page.isPublished };
   Object.assign(page, v, { slug: page.slugLocked ? page.slug : v.slug || page.slug, updatedAt: nowIso() });
   audit('page.save', 'CmsPage', page.id, before, { titleAr: page.titleAr, isPublished: page.isPublished });
@@ -949,8 +953,8 @@ get('/admin/finance/commission-codes', (req) => {
 post('/admin/finance/commission-codes', (req) => {
   const b = req.body ?? {};
   const code = str(b['code']).trim().toUpperCase();
-  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return fail(400, en(req) ? 'Use 3–30 Latin letters or digits.' : 'من 3 إلى 30 حرفاً لاتينياً أو رقماً.');
-  if (db().adminCommissionCodes.some((c) => c.code === code)) return fail(409, en(req) ? 'That code already exists.' : 'الرمز موجود من قبل.');
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return failField(400, en(req) ? 'Use 3–30 Latin letters or digits.' : 'من 3 إلى 30 حرفاً لاتينياً أو رقماً.', 'code');
+  if (db().adminCommissionCodes.some((c) => c.code === code)) return failField(409, en(req) ? 'That code already exists.' : 'الرمز موجود من قبل.', 'code');
   const c: AdminCommissionCode = {
     id: newId(),
     code,
@@ -1251,8 +1255,8 @@ get('/admin/users', (req) => {
 post('/admin/users/grant', (req) => {
   const email = str(req.body?.['email']).trim().toLowerCase();
   const permissions = cleanPerms(req.body?.['permissions']);
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, en(req) ? 'Enter a valid email.' : 'اكتب بريداً صحيحاً.');
-  if (!permissions.length) return fail(400, en(req) ? 'Pick at least one permission.' : 'اختر صلاحية واحدة على الأقل.');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return failField(400, en(req) ? 'Enter a valid email.' : 'اكتب بريداً صحيحاً.', 'email');
+  if (!permissions.length) return failField(400, en(req) ? 'Pick at least one permission.' : 'اختر صلاحية واحدة على الأقل.', 'permissions');
   let user = db().adminUsers.find((u) => u.email === email);
   if (user) user.permissions = permissions;
   else {

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Icon } from '@/components/icons';
+import { DidYouMean } from '@/components/did-you-mean';
 import { EmptyState } from '@/components/ui';
 import { nameIn, translator, type Locale } from '@/lib/i18n';
 import { pageLocale, serverT } from '@/lib/i18n-server';
@@ -32,7 +33,7 @@ export default async function ShopsPage({ searchParams }: Props) {
   // اسم أطول مما يقبله الخادم لا يطابق متجراً: «لا متجر باسم «…»» بلا طلب — كان 400 يُسقط الصفحة (DISC-040)
   const tooLong = q.length > SHOP_NAME_MAX;
   const [result, locale] = await Promise.all([
-    tooLong ? Promise.resolve({ items: [] as ShopCard[], page: 1, pageSize: 24, total: 0, suggestions: [] as ShopCard[] }) : getShops({ q, page }),
+    tooLong ? Promise.resolve({ items: [] as ShopCard[], page: 1, pageSize: 24, total: 0, suggestions: [] as ShopCard[], didYouMean: [] as string[] }) : getShops({ q, page }),
     pageLocale(),
   ]);
   const t = translator(locale);
@@ -79,6 +80,8 @@ export default async function ShopsPage({ searchParams }: Props) {
         <EmptyState
           icon="store"
           title={q ? t(`لا متجر باسم «${q}»`, `No shop named “${q}”`) : t('لا متاجر بعد', 'No shops yet')}
+          // «munier» ← «Munir» (1 ديسمبر 2026): كل اسم رابط يبحث به في الدليل
+          suggest={<DidYouMean names={result.didYouMean} locale={locale} hrefFor={(name) => `/shops?${new URLSearchParams({ name })}`} />}
           actions={
             q ? (
               <Link className="btn btn--secondary" href="/shops">

@@ -7,6 +7,7 @@ import { useT } from '@/components/locale';
 import { RecoveryCodes } from '@/components/recovery-codes';
 import { Alert, TextInput } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useFieldErrors } from '@/lib/field-errors';
 
 /** تحت هذا العدد من رموز الاستعادة يُنبَّه صاحب الحساب ليجدّدها قبل أن تنفد */
 const LOW_CODES = 3;
@@ -41,12 +42,15 @@ export function TwoFactorCard({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // شكل الرمز تحت خانته؛ والرفض (رمز أو كلمة غير صحيحة، 403 بلا حقل) يبقى في الشريط (1 ديسمبر 2026)
+  const fe = useFieldErrors<'code' | 'password'>();
 
   const reset = (next: typeof mode) => {
     setMode(next);
     setCode('');
     setPassword('');
     setError(null);
+    fe.reset();
   };
 
   async function regenerate(event: React.FormEvent): Promise<void> {
@@ -61,7 +65,8 @@ export function TwoFactorCard({
       setCodes(res.recoveryCodes);
       reset('idle');
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['code'], t('تعذّر إنشاء الرموز.', "Couldn't create the codes.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -82,7 +87,8 @@ export function TwoFactorCard({
       );
       onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      setError(fe.fromApi(e, ['code', 'password'], t('تعذّر تعطيل التحقّق بخطوتين.', "Couldn't turn off two-step verification.")));
+      fe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -99,7 +105,11 @@ export function TwoFactorCard({
       maxLength={11}
       required
       value={code}
-      onChange={(e) => setCode(e.target.value.trim())}
+      error={fe.of('code')}
+      onChange={(e) => {
+        fe.clear('code');
+        setCode(e.target.value.trim());
+      }}
     />
   );
 
@@ -181,7 +191,11 @@ export function TwoFactorCard({
                 dir="ltr"
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                error={fe.of('password')}
+                onChange={(e) => {
+                  fe.clear('password');
+                  setPassword(e.target.value);
+                }}
               />
               {codeField}
               <div className="row">

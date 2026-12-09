@@ -1,5 +1,6 @@
 import { dispatch, type Method } from './core';
 import './handlers';
+import { withDidYouMean } from './did-you-mean';
 
 /**
  * بديل fetch للواجهة البرمجية في نسخة العرض: يأخذ العنوان والخيارات كما كانت تُرسل إلى
@@ -35,7 +36,7 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
   const langParam = url.searchParams.get('lang');
   const lang: 'ar' | 'en' = langParam === 'en' || (!langParam && (headers['accept-language'] ?? '').startsWith('en')) ? 'en' : 'ar';
 
-  const out = dispatch({
+  const req = {
     method: ((init.method ?? 'GET').toUpperCase() as Method),
     path: url.pathname.replace(/\/+$/, '') || '/',
     query: url.searchParams,
@@ -43,7 +44,19 @@ export async function mockFetch(input: string, init: RequestInit = {}): Promise<
     file,
     headers,
     lang,
-  });
+  };
+  const out = dispatch(req);
+  // «هل تقصد…؟» على كل قائمة ناجحة (فاضية عادةً) — نسخة العرض وحدها
+  // الاسم يُقترح إن وجد البحثُ به شيئاً بالتصفية نفسها (الطلب نفسه يُعاد بالاسم مكان المكتوب)
+  const found = (key: string, name: string): boolean => {
+    const query = new URLSearchParams(url.searchParams);
+    query.set(key, name);
+    query.delete('page');
+    const again = dispatch({ ...req, query });
+    const items = (again.body as { items?: unknown } | null)?.items;
+    return again.status === 200 && Array.isArray(items) && items.length > 0;
+  };
+  if (out.status === 200 && out.contentType === 'application/json') out.body = withDidYouMean(req, out.body, found);
 
   if (out.status === 204) return new Response(null, { status: 204 });
   const payload = typeof out.body === 'string' && out.contentType !== 'application/json' ? out.body : JSON.stringify(out.body);

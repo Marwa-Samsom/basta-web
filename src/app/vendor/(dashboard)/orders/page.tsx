@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
+import { DidYouMean } from '@/components/did-you-mean';
 import { Alert, EmptyState, MoreButton, PageHead, SortButton, type SortOrder } from '@/components/ui';
 import { AcceptCountdown } from '@/components/accept-countdown';
 import { Icon } from '@/components/icons';
@@ -165,7 +166,7 @@ function VendorOrders() {
 
         {data ? (
           data.items.length === 0 ? (
-            <EmptyState
+            <EmptyState suggest={<DidYouMean names={data.didYouMean} locale={locale} onPick={setSearch} />}
               icon="truck"
               title={filtered ? t('لا طلبات في هذه المرحلة', 'No orders at this stage') : t('لا طلبات بعد', 'No orders yet')}
               actions={
