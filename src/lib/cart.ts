@@ -81,12 +81,30 @@ export const cartHeaders = (): Record<string, string> => {
   return token ? { 'x-cart-token': token } : {};
 };
 
+/**
+ * سلة محفوظة في حساب والزائر بلا دخول (جلسة سقطت: كلمة مرور جديدة، «اخرج من كل الأجهزة»، تجديد فشل) —
+ * الخادم يقول CART_OWNED بلا شيء منها. الرمز يبقى: بعد الدخول تعود السلة كما كانت (10 ديسمبر 2026)
+ */
+export const isOwnedCart = (err: unknown): boolean => err instanceof ApiError && err.details?.['reason'] === 'CART_OWNED';
+
+/**
+ * إنشاء السلة وعد واحد مشترك (10 ديسمبر 2026): «أضف» على منتجين معاً قبل أن توجد سلة كان ينشئ سلّتين،
+ * فيبقى رمز الأخيرة وتضيع قطعة الأولى.
+ */
+let creating: Promise<string> | null = null;
+
 async function ensureToken(): Promise<string> {
   const existing = readToken();
   if (existing) return existing;
-  const cart = await api<CartView>('/cart', { method: 'POST', body: { currency: displayCurrency() } });
-  localStore.set(TOKEN_KEY, cart.token);
-  return cart.token;
+  creating ??= api<CartView>('/cart', { method: 'POST', body: { currency: displayCurrency() } })
+    .then((cart) => {
+      localStore.set(TOKEN_KEY, cart.token);
+      return cart.token;
+    })
+    .finally(() => {
+      creating = null;
+    });
+  return creating;
 }
 
 /** يُستدعى مرة ثانية بسلة جديدة إن انتهت القديمة — الرمز المنتهي لا يترك المشتري عالقاً */
@@ -95,8 +113,11 @@ async function withCart<T>(run: (token: string) => Promise<T>): Promise<T> {
   try {
     return await run(token);
   } catch (err) {
+    // سلة الحساب لا تُستبدل بسلة جديدة ولا يُمحى رمزها — يُطلب الدخول بالرسالة نفسها
+    if (isOwnedCart(err)) throw err;
     if (err instanceof ApiError && err.status === 404 && (err.details?.['resource'] === 'cart' || /السلة/.test(err.message))) {
-      localStore.remove(TOKEN_KEY);
+      // رمز آخر محفوظ للتوّ من نداء متزامن: يُستعمل هو لا سلة ثالثة
+      if (readToken() === token) localStore.remove(TOKEN_KEY);
       return run(await ensureToken());
     }
     throw err;
@@ -122,7 +143,8 @@ export const cartApi = {
         // السلة نفسها غابت أو انتهت — لا 404 عن قطعة فيها: ذاك كان يمحو الرمز فتضيع قطع
         // المتاجر الأخرى معها (CHK-021). الخادم صار يعرضها سطراً «لم يعد متاحاً»
         if (err instanceof ApiError && err.status === 404 && !err.details?.['variantIds']) {
-          localStore.remove(TOKEN_KEY);
+          // سلة محفوظة في حساب والجلسة سقطت: لا تُعرض الآن، ورمزها يبقى لما بعد الدخول
+          if (!isOwnedCart(err)) localStore.remove(TOKEN_KEY);
           return null;
         }
         throw err;

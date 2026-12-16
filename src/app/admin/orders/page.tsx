@@ -192,7 +192,7 @@ function OrdersInner() {
                       <td className="num ao-strong">{o.orderNumber}</td>
                       <td data-label={t('العميل', 'Customer')}>
                         <span className="ao-stack">
-                          <span className="ao-strong">{o.customer?.fullName ?? o.guestEmail ?? t('ضيف', 'Guest')}</span>
+                          <span className="ao-strong">{o.customer?.fullName ? <span data-ugc>{o.customer.fullName}</span> : (o.guestEmail ?? t('ضيف', 'Guest'))}</span>
                           <span className="ao-stack__sub">{o.subOrders.map((s) => nameIn(locale, s.vendor)).join(t('، ', ', '))}</span>
                           {o.subOrders
                             .filter((s) => s.acceptanceDue && s.acceptBy)

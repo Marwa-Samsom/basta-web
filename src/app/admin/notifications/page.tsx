@@ -17,12 +17,12 @@ const EVENTS: Record<string, Omit<InboxEvent, 'title'> & { title: Bilingual }> =
   admin_dispute_withdrawn: { title: { ar: 'سحب المشتري نزاعاً مصعَّداً', en: 'A buyer withdrew an escalated dispute' }, icon: 'check-circle', tone: 'success', kind: 'dispute' },
   admin_acceptance_due: { title: { ar: 'طلب قارب مهلة القبول', en: 'Order near its acceptance deadline' }, icon: 'clock', tone: 'warning', kind: 'order' },
   admin_return_stalled: { title: { ar: 'مرتجع لم يستلمه المتجر', en: 'Return not yet received by the shop' }, icon: 'return', tone: 'warning', kind: 'order' },
-  admin_transfer_awaiting: { title: { ar: 'تحويل مشترٍ ينتظر التأكيد', en: 'Buyer transfer awaiting confirmation' }, icon: 'cash', tone: 'money', kind: 'money' },
   admin_payout_requested: { title: { ar: 'طلب سحب ينتظر الموافقة', en: 'Payout request awaiting approval' }, icon: 'wallet', tone: 'money', kind: 'money' },
-  admin_refund_awaiting_transfer: { title: { ar: 'ردّ ينتظر التحويل اليدوي', en: 'Refund awaiting manual transfer' }, icon: 'wallet', tone: 'warning', kind: 'money' },
   admin_audit_drift: { title: { ar: 'انحراف في فحوص المال', en: 'Drift in money checks' }, icon: 'alert', tone: 'danger', kind: 'money' },
   admin_vendor_submitted: { title: { ar: 'متجر ينتظر المراجعة', en: 'Shop awaiting review' }, icon: 'store', tone: 'brand', kind: 'vendor' },
   admin_bank_account_added: { title: { ar: 'حساب بنكي ينتظر التوثيق', en: 'Bank account awaiting verification' }, icon: 'shield', tone: 'warning', kind: 'vendor' },
+  // سعر صرف قديم (10 ديسمبر 2026)
+  admin_fx_stale: { title: { ar: 'سعر صرف قديم', en: 'Out-of-date exchange rate' }, icon: 'clock', tone: 'warning', kind: 'money' },
 };
 
 const FILTERS: readonly { key: string; label: Bilingual }[] = [

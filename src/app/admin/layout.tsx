@@ -31,8 +31,7 @@ const NAV: { href: string; label: string; en: string; icon: IconName; perm?: str
   // لا مراجعة قبل النشر (15 أكتوبر 2026) — القائمة لمتابعة المنشور وإيقاف المخالف
   { href: '/admin/products', label: 'المنتجات', en: 'Products', icon: 'package', perm: 'catalog.manage', group: 'التشغيل' },
   { href: '/admin/orders', label: 'الطلبات', en: 'Orders', icon: 'truck', perm: 'orders.manage', group: 'التشغيل' },
-  { href: '/admin/transfers', label: 'تحويلات المشترين', en: 'Buyer transfers', icon: 'cash', perm: 'payouts.approve', group: 'التشغيل' },
-  { href: '/admin/payouts', label: 'طلبات التحويل', en: 'Payout requests', icon: 'wallet', perm: 'payouts.approve', group: 'التشغيل' },
+  { href: '/admin/payouts', label: 'طلبات السحب', en: 'Payout requests', icon: 'wallet', perm: 'payouts.approve', group: 'التشغيل' },
   { href: '/admin/disputes', label: 'النزاعات', en: 'Disputes', icon: 'scale', perm: 'disputes.resolve', group: 'التشغيل' },
   { href: '/admin/returns', label: 'المرتجعات', en: 'Returns', icon: 'return', perm: 'orders.manage', group: 'التشغيل' },
   { href: '/admin/customers', label: 'العملاء', en: 'Customers', icon: 'users', perm: 'customers.manage', group: 'التشغيل' },

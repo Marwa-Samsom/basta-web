@@ -60,8 +60,9 @@ export function LatestProducts({ first, currency }: { first: ListResult; currenc
       <ProductGrid products={items} locale={locale} />
       {hasMore || batches.length > 0 || moreError ? (
         <div className="list-more" ref={bar}>
-          <span className="list-more__count num">
-            {t(`${items.length} من ${total}`, `${items.length} of ${total}`)}
+          {/* الجملة باتجاه الصفحة وكل رقم معزول وحده — كما في MoreButton (9 ديسمبر 2026) */}
+          <span className="list-more__count">
+            <span className="num">{items.length}</span> {t('من', 'of')} <span className="num">{total}</span>
           </span>
           {moreError ? (
             <span className="list-more__error" role="alert">

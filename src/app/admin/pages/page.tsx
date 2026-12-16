@@ -202,7 +202,7 @@ export default function AdminPagesPage() {
         )}
 
         <section ref={editorRef} className="card ac2-sticky" aria-label={f.id ? t('تحرير الصفحة', 'Edit page') : t('صفحة جديدة', 'New page')}>
-          <h2 className="ac2-title">{f.id ? t(`تحرير «${f.titleAr || 'صفحة'}»`, `Edit “${f.titleAr || 'page'}”`) : t('صفحة جديدة', 'New page')}</h2>
+          <h2 className="ac2-title">{f.id ? t(`تحرير «${f.titleAr || 'صفحة'}»`, `Edit “${f.titleEn || f.titleAr || 'page'}”`) : t('صفحة جديدة', 'New page')}</h2>
           <TextInput label={t('العنوان', 'Title')} value={f.titleAr} error={fe.of('titleAr')} onChange={(e) => edit('titleAr', { titleAr: e.target.value })} />
           <TextInput
             label={t('العنوان بالإنجليزية', 'Title in English')}

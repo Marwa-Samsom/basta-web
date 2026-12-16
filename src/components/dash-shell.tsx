@@ -91,18 +91,65 @@ export function DashShell({
     strip.scrollLeft += el.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - el.offsetWidth) / 2;
   }, [current]);
 
-  // و Esc يغلقه
+  /**
+   * الدرج على الجوال نافذة حقيقية (10 ديسمبر 2026): كان يُفتح والتركيز باقٍ على زرّ «القائمة»، و Tab
+   * يمشي خلفه في الصفحة المغطّاة. الآن: التركيز يدخل الدرج، و Tab يدور فيه، و Esc يغلقه، وما خلفه
+   * `inert` لا يُكبس ولا يقرؤه قارئ الشاشة، وعند الإغلاق يعود التركيز إلى زرّ «القائمة».
+   * على الشاشة الأعرض الشريط ظاهر دائماً وزرّ «القائمة» مخفي: لا حبس.
+   */
+  const side = useRef<HTMLElement>(null);
+  const col = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenAt(null);
+    const drawer = side.current;
+    const menu = menuButton.current;
+    if (!open || !drawer || !menu || menu.offsetParent === null) return;
+    const focusables = () =>
+      Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter(
+        (el) => el.offsetParent !== null,
+      );
+    (focusables()[0] ?? drawer).focus();
+    const behind = col.current;
+    behind?.setAttribute('inert', '');
+    const onKey = (e: KeyboardEvent) => {
+      // نافذة تأكيد مفتوحة فوق الدرج تحبس التركيز وتعالج Esc بنفسها
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') {
+        setOpenAt(null);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = focusables();
+      const first = list[0];
+      const last = list.at(-1);
+      if (!first || !last) return;
+      if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      behind?.removeAttribute('inert');
+      // نافذة تأكيد فوق الدرج (زرّ اللغة) تأخذ التركيز لنفسها — لا يُسحب منها
+      if (!document.querySelector('dialog[open]')) menu.focus();
+    };
   }, [open]);
 
   return (
     <div className="dash" data-density={density} data-tabs={mobileTabs || undefined}>
-      <aside className="dash__side" data-open={open} id="dash-side">
+      <aside ref={side} className="dash__side" data-open={open} id="dash-side" tabIndex={-1}>
         {ident}
+        {/* زرّا اللغة والوضع في الدرج على الجوال بدل الشريط — كان العنوان القصير يُقصّ («الـ…» على 320) لأنّ
+            الأدوات تأكل عرض الشريط كله (9 ديسمبر 2026). على الشاشة الأعرض مخفيّان هنا وظاهران في الشريط */}
+        <div className="dash__prefs dash__prefs--side">
+          <LanguageToggle />
+          <ThemeToggle />
+        </div>
         <nav className="dash__nav" aria-label={t('أقسام اللوحة', 'Dashboard sections')}>
           {groups.map((g, gi) => (
             <div key={g.label ?? gi} className="dash__nav">
@@ -130,10 +177,11 @@ export function DashShell({
       </aside>
       <div className="dash__scrim" data-open={open} onClick={() => setOpen(false)} aria-hidden />
 
-      <div className="dash__col">
+      <div ref={col} className="dash__col">
         <header className="dash__bar">
           <button
             type="button"
+            ref={menuButton}
             className="icon-btn dash__menu"
             aria-label={t('القائمة', 'Menu')}
             aria-expanded={open}
@@ -144,8 +192,10 @@ export function DashShell({
           </button>
           <span className="dash__title">{title}</span>
           <div className="dash__tools">
-            <LanguageToggle />
-            <ThemeToggle />
+            <span className="dash__prefs dash__prefs--bar">
+              <LanguageToggle />
+              <ThemeToggle />
+            </span>
             {tools}
             {user ? (
               <span className="dash__user">

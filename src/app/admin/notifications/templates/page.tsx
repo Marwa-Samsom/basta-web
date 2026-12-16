@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { AdminHeader, Feedback, FieldError, Loading, invalidProps, sendForm } from '@/components/admin';
 import { Icon, type IconName } from '@/components/icons';
@@ -11,6 +12,7 @@ import { counted, type Counted } from '@/lib/arabic-count';
 import { localized } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useFieldErrors } from '@/lib/field-errors';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 /** «متغيّر واحد مجهول…»، «متغيّران مجهولان…»، «3 متغيّرات مجهولة…» — لا «3 متغيّر مجهول» */
 const UNKNOWN: Counted = {
@@ -102,7 +104,12 @@ export default function AdminNotificationsPage() {
             ? t(`${unreviewed} قالب بلا مراجعة لغوية`, `${unreviewed} ${unreviewed === 1 ? 'template' : 'templates'} without a language review`)
             : t('كل القوالب مراجَعة', 'All templates reviewed')
         }
-      />
+      >
+        {/* سجل الإرسال بصفحاته (10 ديسمبر 2026) */}
+        <Link href="/admin/notifications/log" className="btn btn--secondary btn--sm">
+          {t('سجل الإرسال', 'Send log')}
+        </Link>
+      </AdminHeader>
       <section className="card card--flush" aria-label={t('مصفوفة الحدث × القناة', 'Event × channel matrix')}>
         <header className="card__head">
           <h2 className="ac2-title">{t('مصفوفة الحدث × القناة', 'Event × channel matrix')}</h2>
@@ -245,6 +252,8 @@ function Editor({
     setBody(body.slice(0, s) + token + body.slice(el.selectionEnd ?? s));
   };
   const dirty = body !== (template?.body ?? '') || subject !== (template?.subject ?? '') || enabled !== (template?.isEnabled ?? true);
+  // زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحو ما لم يُحفظ (10 ديسمبر 2026)
+  useUnsavedCheck(() => dirty);
 
   // المعاينة مقاطع: المتغيّر المعروف يُستبدل بقيمة العيّنة مميَّزاً، والمجهول يبقى كما كُتب بلون الخطر
   const segments = body.split(/(\{\{[^}]*\}\})/).filter(Boolean).map((part) => {

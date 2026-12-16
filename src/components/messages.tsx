@@ -3,7 +3,7 @@
 import '@/styles/screens/messages.css';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { DidYouMean } from '@/components/did-you-mean';
 import { Icon } from '@/components/icons';
 import { LtrCodes } from '@/components/ltr-codes';
@@ -11,6 +11,7 @@ import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
+import { mergeLatest, olderPath, prependOlder } from '@/lib/older-messages';
 import { useAdminList } from '@/lib/admin';
 import { useFieldErrors } from '@/lib/field-errors';
 import { formatDate, nameIn, pick, type Bilingual, type Locale } from '@/lib/i18n';
@@ -52,6 +53,8 @@ interface Thread {
   customer?: { fullName: string };
   context: Context;
   messages: Message[];
+  /** «رسائل أقدم» (10 ديسمبر 2026) — null: هذه أول المحادثة */
+  olderCursor: string | null;
 }
 
 export const MESSAGE_MAX = 1000;
@@ -322,7 +325,9 @@ export function MessagesInbox({ audience }: { audience: Audience }) {
                           <span className="ms-row__initial" aria-hidden>
                             {r.customer?.fullName.trim().charAt(0) ?? t('؟', '?')}
                           </span>
-                          <span className="ms-row__name">{r.customer?.fullName}</span>
+                          <span className="ms-row__name" data-ugc>
+                            {r.customer?.fullName}
+                          </span>
                           {isUnread ? (
                             <>
                               <span className="ms-row__dot" aria-hidden />
@@ -389,7 +394,10 @@ function ThreadPane({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [olderBusy, setOlderBusy] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  // ارتفاع الخيط قبل إلحاق «رسائل أقدم» فوقه — يبقى القارئ على الرسالة التي كان عندها
+  const keepFrom = useRef<number | null>(null);
   const draftId = useId();
   const countId = useId();
   const titleId = useId();
@@ -402,7 +410,8 @@ function ThreadPane({
     api<Thread>(`${base}/${id}`)
       .then((next) => {
         if (!alive) return;
-        setThread(next);
+        // التحديث عند الرجوع يجلب الأحدث، وما فتحه القارئ من «رسائل أقدم» يبقى فوقه
+        setThread((cur) => (cur?.id === next.id ? mergeLatest(cur, next) : next));
         onOpened(id);
       })
       .catch((e: Error) => alive && setError(e.message));
@@ -411,12 +420,33 @@ function ThreadPane({
     };
   }, [base, id, onOpened, returned]);
 
-  // آخر رسالة ظاهرة عند الفتح وبعد الإرسال
-  const count = thread?.messages.length ?? 0;
+  // آخر رسالة ظاهرة عند الفتح وبعد الإرسال — بآخر رسالة لا بعددها: «رسائل أقدم» تزيد العدد من فوق
+  const lastId = thread?.messages[thread.messages.length - 1]?.id ?? '';
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
+  }, [lastId]);
+  const count = thread?.messages.length ?? 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && keepFrom.current !== null) el.scrollTop += el.scrollHeight - keepFrom.current;
+    keepFrom.current = null;
   }, [count]);
+
+  async function loadOlder(): Promise<void> {
+    if (!thread?.olderCursor) return;
+    setOlderBusy(true);
+    setError(null);
+    try {
+      const older = await api<Thread>(olderPath(`${base}/${id}`, thread.olderCursor));
+      keepFrom.current = scroller.current?.scrollHeight ?? null;
+      setThread((cur) => (cur ? prependOlder(cur, older) : cur));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOlderBusy(false);
+    }
+  }
 
   async function send(): Promise<void> {
     const body = draft.trim();
@@ -508,7 +538,7 @@ function ThreadPane({
           </>
         ) : (
           <>
-            <h2 id={titleId} className="ms-thread__customer">
+            <h2 id={titleId} className="ms-thread__customer" data-ugc>
               {thread.customer?.fullName}
             </h2>
             {href ? (
@@ -525,6 +555,13 @@ function ThreadPane({
       </header>
 
       <div ref={scroller} className="ms-thread__scroll" tabIndex={0} role="region" aria-label={t('الرسائل', 'Messages')}>
+        {thread.olderCursor ? (
+          <div className="ms-thread__older">
+            <button type="button" className="btn btn--ghost btn--sm" disabled={olderBusy} aria-busy={olderBusy || undefined} onClick={() => void loadOlder()}>
+              {olderBusy ? t('جارٍ التحميل…', 'Loading…') : t('رسائل أقدم', 'Older messages')}
+            </button>
+          </div>
+        ) : null}
         {thread.messages.length ? (
           <ol className="ms-thread__list">
             {thread.messages.map((m) => (
@@ -536,7 +573,9 @@ function ThreadPane({
                       {messageTime(m.createdAt, locale)}
                     </time>
                   </div>
-                  <p className="ms-msg__body">{m.body}</p>
+                  <p className="ms-msg__body" data-ugc>
+                    {m.body}
+                  </p>
                 </div>
               </li>
             ))}

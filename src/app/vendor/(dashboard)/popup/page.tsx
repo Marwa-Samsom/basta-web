@@ -10,9 +10,10 @@ import { useLocale, useT } from '@/components/locale';
 import { api, mediaUrl } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
-import { nameIn } from '@/lib/i18n';
+import { isoToZonedInput, nameIn, nowZonedInput, shiftZonedInput, zonedInputToIso } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useOnboarding } from '@/lib/vendor';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type Status = 'live' | 'scheduled' | 'ended' | 'paused' | 'stopped';
 type CtaKind = '' | 'product' | 'category' | 'coupon';
@@ -62,23 +63,20 @@ const CTA: Record<Exclude<CtaKind, ''>, { label: string; en: string }> = {
 
 const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaKind: '' as CtaKind, ctaLabel: '', productId: '', vendorCategoryId: '', couponId: '', startsAt: '', endsAt: '' };
 
-const toLocalField = (iso: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+/** قيمة الخانة من لحظة ISO — بتوقيت المنصّة لا الجهاز، كالعرض (10 ديسمبر 2026) */
+const toLocalField = (iso: string | null) => isoToZonedInput(iso);
 
 /** موعد بعد أسبوع من بداية بصيغة الخانة — كخانتي رمز خصم العمولة (5 ديسمبر 2026) */
-const weekAfter = (start: string): string => {
-  const s = new Date(start);
-  return toLocalField(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7, s.getHours(), s.getMinutes()).toISOString());
-};
+const weekAfter = (start: string): string => shiftZonedInput(start, 7);
 /** نافذة جديدة: «تبدأ» الآن على رأس الساعة و«تنتهي» بعد أسبوع منها */
 const freshPopup = (): typeof EMPTY => {
-  const n = new Date();
-  const startsAt = toLocalField(new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), 0).toISOString());
+  const startsAt = nowZonedInput({ roundHour: true });
   return { ...EMPTY, startsAt, endsAt: weekAfter(startsAt) };
+};
+/** نموذج نافذة جديدة ومعه ما فُتح عليه — «تبدأ» و«تنتهي» المملوءتان لا تُعدّان تغييراً */
+const freshForm = (): { id: null; v: typeof EMPTY; base: typeof EMPTY } => {
+  const v = freshPopup();
+  return { id: null, v, base: v };
 };
 
 /**
@@ -97,7 +95,11 @@ export default function VendorPopupPage() {
   const act = useAction();
   const { data: shop } = useOnboarding();
   const list = useAdminList<StorePopup>('/vendor/popups', (p) => p.id);
-  const [form, setForm] = useState<{ id: string | null; v: typeof EMPTY } | null>(null);
+  /** base: النموذج كما فُتح — منه يُعرف ما لم يُحفظ (10 ديسمبر 2026) */
+  const [form, setForm] = useState<{ id: string | null; v: typeof EMPTY; base: typeof EMPTY } | null>(null);
+  // نموذج مفتوح تغيّر عمّا فُتح عليه يسأل عنه زرّا اللغة والعملة؛ الحفظ والإلغاء يغلقانه. تحديث القائمة
+  // عند الرجوع إلى الصفحة لا يمسّ form
+  useUnsavedCheck(() => form !== null && JSON.stringify(form.v) !== JSON.stringify(form.base));
   const [term, setTerm] = useState('');
   /** غيّر التاجر «تنتهي» بيده — فلا تلحق «تبدأ» بعدها */
   const [endTouched, setEndTouched] = useState(false);
@@ -133,24 +135,22 @@ export default function VendorPopupPage() {
   const edit = (p: StorePopup) => {
     setTerm('');
     fe.reset();
-    setForm({
-      id: p.id,
-      v: {
-        titleAr: p.titleAr,
-        bodyAr: p.bodyAr ?? '',
-        titleEn: p.titleEn ?? '',
-        bodyEn: p.bodyEn ?? '',
-        imageKey: p.imageKey ?? '',
-        imageUrl: p.imageUrl ?? '',
-        ctaKind: p.ctaKind ?? '',
-        ctaLabel: p.ctaLabel ?? '',
-        productId: p.productId ?? '',
-        vendorCategoryId: p.vendorCategoryId ?? '',
-        couponId: p.couponId ?? '',
-        startsAt: toLocalField(p.startsAt),
-        endsAt: toLocalField(p.endsAt),
-      },
-    });
+    const v: typeof EMPTY = {
+      titleAr: p.titleAr,
+      bodyAr: p.bodyAr ?? '',
+      titleEn: p.titleEn ?? '',
+      bodyEn: p.bodyEn ?? '',
+      imageKey: p.imageKey ?? '',
+      imageUrl: p.imageUrl ?? '',
+      ctaKind: p.ctaKind ?? '',
+      ctaLabel: p.ctaLabel ?? '',
+      productId: p.productId ?? '',
+      vendorCategoryId: p.vendorCategoryId ?? '',
+      couponId: p.couponId ?? '',
+      startsAt: toLocalField(p.startsAt),
+      endsAt: toLocalField(p.endsAt),
+    };
+    setForm({ id: p.id, v, base: v });
   };
 
   const bodyOf = (v: typeof EMPTY, isActive?: boolean) => ({
@@ -164,8 +164,9 @@ export default function VendorPopupPage() {
     productId: v.ctaKind === 'product' ? v.productId || null : null,
     vendorCategoryId: v.ctaKind === 'category' ? v.vendorCategoryId || null : null,
     couponId: v.ctaKind === 'coupon' ? v.couponId || null : null,
-    startsAt: new Date(v.startsAt).toISOString(),
-    endsAt: new Date(v.endsAt).toISOString(),
+    // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+    startsAt: zonedInputToIso(v.startsAt),
+    endsAt: zonedInputToIso(v.endsAt),
     ...(isActive !== undefined ? { isActive } : {}),
   });
 
@@ -244,7 +245,7 @@ export default function VendorPopupPage() {
             className="btn btn--primary btn--sm"
             aria-expanded={!!form && !form.id}
             disabled={suspended}
-            onClick={() => (form && !form.id ? setForm(null) : (setTerm(''), fe.reset(), setEndTouched(false), setForm({ id: null, v: freshPopup() })))}
+            onClick={() => (form && !form.id ? setForm(null) : (setTerm(''), fe.reset(), setEndTouched(false), setForm(freshForm())))}
           >
             <Icon name="plus" size={15} />
             {t('نافذة جديدة', 'New popup')}

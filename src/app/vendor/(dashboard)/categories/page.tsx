@@ -11,7 +11,7 @@ import { num, type Page, type ProductListItem, type VendorCategory } from '@/lib
 import { useLocale, useT } from '@/components/locale';
 import { nameIn, type Locale } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
-import { ENGLISH_NAME_LETTERS, hasArabicLetters } from '@/lib/english-name';
+import { ENGLISH_NAME_LETTERS, notEnglishName } from '@/lib/english-name';
 
 /** «فئة واحدة · فئتان · 3 فئات · 11 فئة» */
 function categoriesLabel(n: number, locale: Locale): string {
@@ -71,7 +71,7 @@ export default function VendorCategoriesPage() {
    * يمنع الإرسال بلا اسم إنجليزي أو باسم فيه حرف عربي (29 نوفمبر 2026)، ويقول السبب بدل زرّ معطّل صامت
    */
   function requireEnglish(value: string, fe: FieldErrorsApi<NameKey>): boolean {
-    const problem = !value.trim() ? englishRequired : hasArabicLetters(value) ? t(...ENGLISH_NAME_LETTERS) : null;
+    const problem = !value.trim() ? englishRequired : notEnglishName(value) ? t(...ENGLISH_NAME_LETTERS) : null;
     if (!problem) {
       fe.clear('nameEn');
       return true;

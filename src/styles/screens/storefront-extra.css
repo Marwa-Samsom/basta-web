@@ -575,3 +575,11 @@ a.sx-rcard:hover { box-shadow: var(--shadow-md); }
   .sx-dialog__foot { flex-direction: column-reverse; }
   .sx-dialog__foot .btn { inline-size: 100%; }
 }
+
+/* مسح الجوال (9 ديسمبر 2026): شريط المقارنة — رقائقه 32 و✕ 24 — و«أزل» في جدول المقارنة 28، ومفتاح «الفروق فقط» 36 */
+@media (pointer: coarse), (max-width: 640px) {
+  .sx-cmpbar__chip,
+  .sx-switch { min-block-size: 40px; }
+  .sx-cmpbar__x,
+  .sx-cmp__remove { inline-size: 40px; block-size: 40px; }
+}

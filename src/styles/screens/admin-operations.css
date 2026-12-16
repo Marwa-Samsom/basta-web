@@ -323,21 +323,6 @@
 .ao-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .ao-ref { inline-size: 11rem; min-height: var(--control-sm); font-family: var(--font-mono); font-size: var(--text-xs); }
 
-/* تأكيد تحويل وارد — المرجع والمبلغ الواصل ومن حوّل، ثم الزرّ */
-.ao-transfer-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 9rem));
-  gap: 6px;
-  align-items: center;
-}
-.ao-transfer-form .field__control { min-height: var(--control-sm); font-size: var(--text-xs); }
-.ao-transfer-form .field__control[dir='ltr'] { font-family: var(--font-mono); }
-.ao-transfer-form .field__control[aria-invalid='true'] { border-color: var(--danger); }
-.ao-transfer-form > :nth-child(3),
-.ao-transfer-form > .btn,
-.ao-transfer-form > .ao-rownote { grid-column: 1 / -1; }
-.ao-foot-note { font-size: var(--text-xs); color: var(--text-muted); }
-
 .ao-flip { transform: rotate(180deg); }
 
 /* صفّ التفاصيل تحت صفّه — طلب مفتوح، ملف عميل */
@@ -392,7 +377,7 @@
 .ao-dash__queues { display: grid; gap: 11px; }
 .ao-queues {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 11px;
 }
 .ao-queue {
@@ -638,7 +623,7 @@
 
 .ao-order { display: grid; gap: var(--space-3); padding-block-start: var(--space-2); }
 .ao-order__pay { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-muted); }
-.ao-subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-3); }
+.ao-subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-3); }
 .ao-sub {
   display: grid;
   gap: 10px;
@@ -877,7 +862,6 @@
   .ao-table td[data-label=''] .ao-actions { display: flex; inline-size: 100%; }
   .ao-table td[data-label=''] .ao-actions > * { flex: 1 1 120px; }
   .ao-ref { inline-size: 100%; }
-  .ao-transfer-form { grid-template-columns: minmax(0, 1fr); inline-size: 100%; }
   .ao-table tbody tr[data-late='true'] { border-color: var(--danger); }
   .ao-detail-row > td { padding: var(--space-2); font-size: var(--density-text); font-weight: var(--weight-normal); }
   .ao-subs { grid-template-columns: minmax(0, 1fr); }
@@ -895,4 +879,30 @@
   .ao-cur { margin-inline-start: 0; min-width: 0; max-inline-size: 100%; overflow-x: auto; }
   .ao-metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .ao-table td, .ao-stack, .ao-stack__sub { overflow-wrap: anywhere; }
+}
+
+/* الجوال — جولة 9 ديسمبر 2026 */
+@media (max-width: 640px) {
+  /* اسم المنتج وسطره الثاني كانا يُقصّان بعد كلمتين: السعر ينزل سطراً تحت النصّ فيأخذ النصّ عرض البطاقة،
+     وسطران قبل «…» */
+  .ao-pitem { flex-wrap: wrap; }
+  .ao-pitem__end { flex-basis: 100%; justify-content: flex-end; }
+  .ao-pitem__name,
+  .ao-pitem__sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+/* تفاصيل النزاع حين تُنزَل إليها على الشاشة الضيّقة لا تختفي تحت شريط اللوحة الثابت */
+.ao-split > * { scroll-margin-block-start: 76px; }
+/* وما بعد القائمة لا يقصر عن الشاشة: لحظة الضغط هو سطر «جارٍ التحميل» فتقصر الصفحة ويرتدّ النزول إلى أعلاها */
+@media (max-width: 1100px) {
+  .ao-split > .ao-dlist + * { min-block-size: calc(100dvh - 76px); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  /* إغلاق الإشعار العابر 26 */
+  .ao-toast__close { inline-size: 40px; block-size: 40px; }
 }

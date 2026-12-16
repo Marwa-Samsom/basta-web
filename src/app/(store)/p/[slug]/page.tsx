@@ -76,7 +76,7 @@ export default async function ProductPage({ params }: Params) {
 
   const images: GalleryImage[] = product.images.map((img) => ({
     id: img.id,
-    alt: img.altAr ?? name,
+    alt: textIn(locale, img.altAr, img.altEn) ?? name,
     full: imageUrl(img.urls['full'] ?? null) ?? '',
     thumb: imageUrl(img.urls['thumb'] ?? img.urls['full'] ?? null) ?? '',
     avif: imageUrl(img.urls['avif'] ?? null),

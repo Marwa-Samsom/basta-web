@@ -9,9 +9,10 @@ import { useLocale, useT } from '@/components/locale';
 import { apiBlob } from '@/lib/api';
 import { downloadName, useAdminData } from '@/lib/admin';
 import { money } from '@/lib/orders';
+import { PLATFORM_TIME_ZONE } from '@/lib/i18n';
 
 interface Report {
-  sales: { currency: string; orders: number; grossMinorUnits: string; refundedMinorUnits: string; averageOrderMinorUnits: string; fxSpreadMinorUnits: string }[];
+  sales: { currency: string; orders: number; grossMinorUnits: string; refundedMinorUnits: string; refundPendingMinorUnits: string; averageOrderMinorUnits: string; fxSpreadMinorUnits: string }[];
   ledger: {
     currency: string;
     commissionMinorUnits: string;
@@ -29,7 +30,12 @@ interface Report {
   usd: { note: string; rows: { metric: string; currency: string; rate: number | null; usd: string | null }[] };
 }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+/**
+ * اليوم بتوقيت المنصّة لا UTC (10 ديسمبر 2026): كان «اليوم» قبل الثالثة فجراً بتوقيتنا يوم أمس،
+ * والخادم يقرأ «من/إلى» أيام عمّان. en-CA تكتب التاريخ YYYY-MM-DD
+ */
+const PLATFORM_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: PLATFORM_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+const iso = (d: Date) => PLATFORM_DAY.format(d);
 const RANGES = [7, 30, 90] as const;
 const UNIFIED = '__usd';
 
@@ -90,8 +96,7 @@ export default function AdminReportsPage() {
 
   const pickRange = (days: number) => {
     const today = new Date();
-    const start = new Date(today);
-    start.setDate(today.getDate() - days);
+    const start = new Date(today.getTime() - days * 86_400_000);
     setRange({ from: iso(start), to: iso(today), preset: days });
   };
 
@@ -112,6 +117,8 @@ export default function AdminReportsPage() {
                 { label: t('الطلبات', 'Orders'), count: s.orders, note: t('طلبات مدفوعة في الفترة', 'Paid orders in the period') },
                 { label: t('المقبوض', 'Collected'), minor: s.grossMinorUnits, note: t('إجمالي ما دفعه المشترون', 'Total paid by buyers') },
                 { label: t('المُسترد', 'Refunded'), minor: s.refundedMinorUnits },
+                // ما بدأ ردّه ولم يكتمل — كان يُحسب مع «المُسترد» (10 ديسمبر 2026)
+                { label: t('استرداد قيد التنفيذ', 'Refunds in progress'), minor: s.refundPendingMinorUnits, note: t('بدأ ردّه للمشتري ولم يكتمل بعد', 'Started going back to the buyer, not completed yet') },
                 { label: t('متوسط قيمة الطلب', 'Average order value'), minor: s.averageOrderMinorUnits, note: t('لكل طلب أصلي لا طلب فرعي', 'Per parent order, not per shop order') },
                 { label: t('دخل فرق الصرف', 'FX spread income'), minor: s.fxSpreadMinorUnits, note: t('الهامش على التحويل وقت الدفع', 'The margin on conversion at payment time') },
               ] as Line[],

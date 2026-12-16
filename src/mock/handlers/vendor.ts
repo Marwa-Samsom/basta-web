@@ -709,6 +709,7 @@ get('/vendor/inventory', (req) => {
   const counts = {
     all: all.length,
     low: all.filter((r) => r.isLow).length,
+    lowOut: all.filter((r) => r.isLow && r.available <= 0).length,
     out: all.filter((r) => r.available <= 0).length,
     attention: all.filter((r) => r.isLow || r.available <= 0).length,
   };
@@ -810,7 +811,7 @@ interface OwnSub {
 }
 
 function ownSubs(): OwnSub[] {
-  return db().orders.flatMap((order) =>
+  return db().orders.filter((o) => o.paymentStatus !== 'failed').flatMap((order) =>
     order.subOrders.map((sub, index) => ({ order, sub, index })).filter((x) => x.sub.vendorId === DEMO_SHOP_ID),
   );
 }
@@ -1465,8 +1466,15 @@ function balances() {
   const withdrawn = db()
     .vendorPayouts.filter((p) => p.status === 'paid')
     .reduce((n, p) => n + p.amountMinor, 0);
-  return { pending, available: Math.max(0, available - held), withdrawn };
+  return { pending, available: Math.max(0, available - held), withdrawn, held };
 }
+
+const bankStatus = (): 'ready' | 'missing' | 'pending_verification' | 'needs_default' => {
+  const banks = db().vendorBanks.filter((x) => !x.archived);
+  if (banks.length === 0) return 'missing';
+  if (!banks.some((x) => x.verified)) return 'pending_verification';
+  return banks.some((x) => x.verified && x.isDefault) ? 'ready' : 'needs_default';
+};
 
 get('/vendor/finance/wallets', () => {
   const b = balances();
@@ -1476,6 +1484,8 @@ get('/vendor/finance/wallets', () => {
       pendingMinorUnits: String(b.pending),
       availableMinorUnits: String(b.available),
       withdrawnMinorUnits: String(b.withdrawn),
+      reservedPayoutMinorUnits: String(b.held),
+      bankStatus: bankStatus(),
       nextReleaseAt: new Date(NOW + 3 * 86_400_000).toISOString(),
       canWithdraw: b.available >= 10_000,
       minPayoutMinorUnits: '10000',

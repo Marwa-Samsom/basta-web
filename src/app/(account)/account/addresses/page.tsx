@@ -262,8 +262,10 @@ export default function AddressesPage() {
                       </span>
                     ) : null}
                   </div>
-                  <span className="aa-addr__name">{a.recipientName}</span>
-                  <span className="aa-addr__lines">
+                  <span className="aa-addr__name" data-ugc>
+                    {a.recipientName}
+                  </span>
+                  <span className="aa-addr__lines" data-ugc>
                     {addressLine(a, locale)}
                     {a.landmark ? (
                       <>

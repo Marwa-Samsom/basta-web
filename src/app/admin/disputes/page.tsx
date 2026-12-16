@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Empty, Feedback, FieldError, Loading, MoreButton, SearchBox, SortButton, Tabs, invalidProps, sendForm } from '@/components/admin';
 import type { SortOrder } from '@/components/ui';
@@ -56,6 +56,20 @@ export default function AdminDisputesPage() {
   const live = status === 'open' || status === 'escalated';
   // النزاع المختار، وإلا أوّل القائمة: الحاجة أن يُقرأ لا أن يُبحث عنه
   const activeId = list.items.find((d) => d.id === openId)?.id ?? list.items[0]?.id ?? null;
+  const dlist = useRef<HTMLElement>(null);
+  /**
+   * على الشاشة الضيّقة التفاصيل تحت القائمة كلها: الضغط على نزاع كان يفتحها بعيداً تحت بلا أن تتحرّك
+   * الصفحة فيبدو أنّ شيئاً لم يحدث (9 ديسمبر 2026). تُنزَل إليها هناك، وبلا حركة لمن يطلب تقليلها.
+   */
+  const openDispute = (id: string) => {
+    setOpenId(id);
+    const nav = dlist.current;
+    if (!nav || !window.matchMedia('(max-width: 1100px)').matches) return;
+    // إلى ما بعد القائمة لا إلى عنصر التفاصيل: هو «جارٍ التحميل» المخفي لحظة الضغط فلا يُنزَل إليه.
+    // 76 = شريط اللوحة الثابت وفسحة تحته
+    const top = nav.getBoundingClientRect().bottom + window.scrollY - 76;
+    window.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
 
   return (
     <div className="ao-page">
@@ -101,7 +115,7 @@ export default function AdminDisputesPage() {
         )
       ) : (
         <div className="ao-split">
-          <nav className="ao-dlist" aria-label={t('قائمة النزاعات', 'Dispute list')}>
+          <nav className="ao-dlist" ref={dlist} aria-label={t('قائمة النزاعات', 'Dispute list')}>
             <div className="ao-dlist__head">
               <h2 className="ao-card-title">{disputeStatus[status] ?? status}</h2>
               <span className="ao-dlist__count num">{data.total}</span>
@@ -109,7 +123,7 @@ export default function AdminDisputesPage() {
             <ul>
               {list.items.map((d) => (
                 <li key={d.id}>
-                  <button type="button" className="ao-ditem" aria-current={d.id === activeId ? 'true' : undefined} onClick={() => setOpenId(d.id)}>
+                  <button type="button" className="ao-ditem" aria-current={d.id === activeId ? 'true' : undefined} onClick={() => openDispute(d.id)}>
                     <span className="ao-ditem__no num">{d.subOrder.subOrderNumber}</span>
                     <span className="ao-ditem__reason">{disputeReasons[d.reasonCode] ?? d.reasonCode}</span>
                     <span className="ao-ditem__meta">
@@ -199,7 +213,7 @@ function DisputeDetail({ id, onChange }: { id: string; onChange: () => void }) {
                   </span>
                   <span className="ao-msg__when">{when(m.createdAt, locale)}</span>
                 </span>
-                <p className="ao-msg__body">{m.body}</p>
+                <p className="ao-msg__body" data-ugc>{m.body}</p>
               </li>
             ))}
           </ol>

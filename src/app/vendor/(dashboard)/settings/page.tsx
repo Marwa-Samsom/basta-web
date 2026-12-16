@@ -13,6 +13,7 @@ import { CURRENCIES, useOnboarding } from '@/lib/vendor';
 import { useLocale, useT } from '@/components/locale';
 import type { Locale } from '@/lib/i18n';
 import { toLatinDigits } from '@/lib/digits';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type Tab = 'security' | 'banks' | 'notifs' | 'currency';
 const TABS: { id: Tab; label: string; en: string; icon: IconName }[] = [
@@ -36,18 +37,30 @@ function SecurityTab() {
   const t = useT();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * الحساب على الشاشة: فشل تحديثه (الرجوع إلى التبويب، أو بعد تغيير) لا يستبدل اللوحة بشريط خطأ — كان
+   * يمحو ما كُتب في نموذج كلمة المرور. شريط صغير فوقها يزول بأول تحديث ينجح (10 ديسمبر 2026).
+   */
   const load = useCallback(() => {
     api<Profile>('/me/account')
-      .then(setProfile)
+      .then((next) => {
+        setProfile(next);
+        setError(null);
+      })
       .catch((e: Error) => setError(e.message));
   }, []);
   const returned = useReturnTick();
   useEffect(load, [load, returned]);
 
-  if (error) return <Alert tone="danger">{error}</Alert>;
-  if (!profile) return <Spinner label={t('جارٍ جلب حسابك…', 'Loading your account…')} />;
+  if (!profile) {
+    if (error) return <Alert tone="danger">{error}</Alert>;
+    return <Spinner label={t('جارٍ جلب حسابك…', 'Loading your account…')} />;
+  }
   return (
     <>
+      {error && (
+        <Alert tone="warning">{t(`تعذّر تحديث بيانات الحساب — المعروض آخر ما وصل. ${error}`, `Couldn't refresh your account — showing the last loaded details. ${error}`)}</Alert>
+      )}
       <SecurityPanel profile={profile} onChanged={load} returnTo="/vendor/settings?tab=security" />
       <SessionsPanel />
     </>
@@ -91,6 +104,9 @@ function BanksTab() {
       .then((p) => setTotp(p.totpEnabled))
       .catch(() => undefined);
   }, [owner, returned]);
+  // نموذج حساب بنكي مفتوح فيه ما كُتب يسأل عنه زرّا اللغة والعملة (10 ديسمبر 2026) — الإضافة والإلغاء يفرّغانه.
+  // الرجوع إلى التبويب يجلب القائمة وحدها ولا يمسّ form
+  useUnsavedCheck(() => adding && (Object.keys(EMPTY_FORM) as (keyof typeof EMPTY_FORM)[]).some((k) => form[k] !== EMPTY_FORM[k]));
 
   if (!owner) {
     return (
@@ -193,13 +209,15 @@ function BanksTab() {
               </span>
               <span className="vs-bank__main">
                 <span className="vs-bank__name">
-                  {b.bankName}
+                  <span data-ugc>{b.bankName}</span>
                   {b.isDefault ? <span className="badge badge--brand">{t('الافتراضي', 'Default')}</span> : null}
                 </span>
                 <bdi dir="ltr" className="vs-bank__iban">
                   {b.ibanMasked}
                 </bdi>
-                <span className="vs-bank__holder">{b.holderName}</span>
+                <span className="vs-bank__holder" data-ugc>
+                  {b.holderName}
+                </span>
               </span>
               <span className={`badge ${b.verified ? 'badge--success' : 'badge--warning'}`}>
                 {b.verified ? t('موثّق', 'Verified') : t('قيد التوثيق', 'Pending verification')}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
 import { Alert, TextArea, TextInput } from '@/components/ui';
 import { AcceptDeadline } from '@/components/accept-countdown';
 import { Icon, type IconName } from '@/components/icons';
@@ -125,15 +125,29 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
     };
   }, []);
 
+  /**
+   * تحديث الرجوع والطلب على الشاشة (10 ديسمبر 2026): فشله تنبيه صغير يزول بأول نجاح، لا شريط
+   * `error` الذي يبقى فوق الطلب ولا يُمحى — والنماذج المفتوحة (سبب الرفض، رقم التتبّع) تبقى كما كُتبت.
+   */
+  const [stale, setStale] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = order !== null;
+  }, [order]);
+
   const returned = useReturnTick();
   useEffect(() => {
     let alive = true;
     void (async () => {
       try {
         const next = await api<VendorDetail>(`/vendor/orders/${id}`);
-        if (alive) setOrder(next);
+        if (!alive) return;
+        setOrder(next);
+        setStale(null);
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (!alive) return;
+        if (shown.current) setStale((e as Error).message);
+        else setError((e as Error).message);
       }
     })();
     return () => {
@@ -245,6 +259,9 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {stale && !error ? (
+        <Alert tone="warning">{t(`تعذّر تحديث الطلب — المعروض آخر ما وصل. ${stale}`, `Couldn't refresh the order — showing the last loaded details. ${stale}`)}</Alert>
+      ) : null}
 
       {order.status === 'awaiting_vendor' && order.acceptBy ? (
         <AcceptDeadline by={new Date(order.acceptBy)} hours={order.acceptanceHours} />
@@ -271,7 +288,14 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                 <span className="vm-field__label">{t('سبب المشتري', 'Buyer’s reason')}</span>
                 <p className="vm-field__text">
                   {returnReasons[openReturn.reasonCode] ?? openReturn.reasonCode}
-                  {openReturn.description ? <> — {t('«', '“')}{openReturn.description}{t('»', '”')}</> : null}
+                  {openReturn.description ? (
+                    <>
+                      {' '}
+                      — {t('«', '“')}
+                      <span data-ugc>{openReturn.description}</span>
+                      {t('»', '”')}
+                    </>
+                  ) : null}
                 </p>
               </div>
               <div className="vm-field">
@@ -492,7 +516,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
               <ul className="vm-refunds">
                 {order.refunds.map((r) => (
                   <li key={r.id}>
-                    {t('استرداد للمشتري', 'Refund to buyer')} ({r.reason}) ·{' '}
+                    {t('استرداد للمشتري', 'Refund to buyer')} (<span data-ugc>{r.reason}</span>) ·{' '}
                     {r.status === 'succeeded' ? t('تمّ', 'Done') : t('قيد التنفيذ', 'In progress')}
                   </li>
                 ))}
@@ -577,7 +601,8 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                   </p>
                 )}
                 <TextInput
-                  label={hasCarrier ? t('رقم التتبّع', 'Tracking number') : t('مرجع التوصيل', 'Delivery reference')}
+                  label={hasCarrier ? t('مرجع التوصيل أو رقم التتبّع', 'Delivery reference or tracking number') : t('مرجع التوصيل', 'Delivery reference')}
+                  hint={t('أدخل 4 أحرف أو أرقام على الأقل.', 'Enter at least 4 letters or digits.')}
                   className="field__control vm-mono"
                   error={fe.of('tracking')}
                   value={tracking}

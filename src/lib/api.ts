@@ -149,6 +149,16 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 /** «الخروج»: يُنسى الدور حتى «دخول» جديد */
 export async function logout(): Promise<void> {
   session.clear();
+  // «شوهد مؤخراً» والمقارنة لا يبقيان لمن يستعمل الجهاز بعده (10 ديسمبر 2026)
+  // «شوهد مؤخراً» والمقارنة تُمحى عند الخروج — هنا مباشرةً: api.ts تقرؤه صفحات الخادم أيضاً، و recent.ts للمتصفّح وحده
+  for (const key of ['basta.recent', 'basta.compare']) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* محجوب */
+    }
+    window.dispatchEvent(new Event(`${key}:change`));
+  }
 }
 
 /** ملف (CSV/PDF) من الطبقة الوهمية — التنزيل يبقى في المتصفّح */

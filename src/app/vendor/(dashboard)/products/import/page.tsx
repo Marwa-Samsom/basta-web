@@ -60,7 +60,7 @@ const COLUMN_GUIDE: readonly { col: string; colEn: string; desc: string; en: str
   {
     col: 'الخيار_1 · قيمة_الخيار_1',
     colEn: 'option1_name · option1_value',
-    desc: 'الخيارات بأسمائها العربية — مثال «اللون» و«أحمر».',
+    desc: 'الخيارات بأسمائها العربية أو الإنجليزية — مثال «اللون» و«أحمر»، أو «Color» و«Red».',
     en: 'Options by their Arabic or English names — e.g. “Color” and “Red”, or “اللون” and “أحمر”.',
   },
   {
@@ -70,6 +70,22 @@ const COLUMN_GUIDE: readonly { col: string; colEn: string; desc: string; en: str
     en: 'Numbers. Quantity is required — enter 0 if out of stock.',
   },
 ];
+
+/**
+ * أمثلة الرؤوس العربية داخل الشرح الإنجليزي عربيةٌ مقصودة (الملف يقبلها): كل كلمة عربية متّصلة بـ lang="ar"
+ * فينطقها قارئ الشاشة عربيةً، ولا تُعدّ نصّاً غير مترجم (english-parity.spec.ts)
+ */
+function arabicMarked(text: string) {
+  return text.split(/([\u0600-\u06FF][\u0600-\u06FF_ ]*[\u0600-\u06FF]|[\u0600-\u06FF])/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} lang="ar">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
 
 /** الرؤوس الإنجليزية التي يقبلها الخادم بدل العربية، بترتيب القالب — IMPORT_COLUMNS في import-plan.ts */
 const ENGLISH_HEADERS = [
@@ -214,8 +230,8 @@ export default function ImportPage() {
           </span>
           <span className="vp-step__body">
             {t(
-              'سطر لكل متغيّر. رمز المنتج يجمع متغيّرات المنتج الواحد، والخيارات بأسمائها العربية.',
-              'One row per variant. The product code groups the variants of one product, and options use their Arabic names.',
+              'سطر لكل متغيّر. رمز المنتج يجمع متغيّرات المنتج الواحد، والخيارات بأسمائها العربية أو الإنجليزية.',
+              'One row per variant. The product code groups the variants of one product, and options use their Arabic or English names.',
             )}
           </span>
         </li>
@@ -473,16 +489,26 @@ export default function ImportPage() {
         <dl className="vp-guide">
           {COLUMN_GUIDE.map((c) => (
             <div key={c.col} className="vp-guide__row">
-              <dt className="vp-guide__col">{locale === 'en' ? `${c.colEn} (${c.col})` : c.col}</dt>
-              <dd>{t(c.desc, c.en)}</dd>
+              <dt className="vp-guide__col">
+                {locale === 'en' ? (
+                  <>
+                    {c.colEn} ({arabicMarked(c.col)})
+                  </>
+                ) : (
+                  c.col
+                )}
+              </dt>
+              <dd>{locale === 'en' ? arabicMarked(c.en) : c.desc}</dd>
             </div>
           ))}
         </dl>
-        {locale === 'en' ? (
-          <p className="vp-guide__note">
-            Every column also accepts its English header: {ENGLISH_HEADERS.join(', ')}. Use one header per column, Arabic or English.
-          </p>
-        ) : null}
+        {/* الملاحظة باللغتين — كانت بالإنجليزية وحدها (9 ديسمبر 2026) */}
+        <p className="vp-guide__note">
+          {t(
+            `كل عمود يقبل عنوانه الإنجليزي أيضاً: ${ENGLISH_HEADERS.join('، ')}. عنوان واحد لكل عمود، بالعربية أو بالإنجليزية.`,
+            `Every column also accepts its English header: ${ENGLISH_HEADERS.join(', ')}. Use one header per column, Arabic or English.`,
+          )}
+        </p>
       </section>
     </div>
   );

@@ -6,6 +6,7 @@ import { useConfirm } from '@/components/confirm';
 import { DateField } from '@/components/date-field';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
+import { nameIn, nowZonedInput, shiftZonedInput, zonedInputToIso } from '@/lib/i18n';
 import { ClearableInput } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
@@ -34,7 +35,7 @@ interface Redemption {
   expiresAt: string;
   pointsBps: number;
   active: boolean;
-  vendor: { nameAr: string; slug: string };
+  vendor: { nameAr: string; nameEn?: string | null; slug: string };
 }
 
 const STATE: Record<CodeState, { label: string; en: string; tone: string }> = {
@@ -47,25 +48,18 @@ const STATE: Record<CodeState, { label: string; en: string; tone: string }> = {
 
 // «أعلن عنه للمتاجر» مؤشَّرة افتراضياً (27 نوفمبر 2026): إعلان في لوحات المتاجر المعتمدة وإشعار وبريد
 const EMPTY = { code: '', points: '2', startsAt: '', endsAt: '', days: '30', max: '', announce: true };
-const pad2 = (n: number) => String(n).padStart(2, '0');
-const local = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 /**
  * «حتى» بعد أسبوع من «يُتاح من» — ومن الآن على رأس الساعة إن كانت البداية فارغة. يُغيَّر أو يُمحى، وما غيّره
  * المدير بيده لا تلحقه البداية بعدها. كان فارغاً فيُنشر الرمز بلا نهاية ويبقى إعلانه في لوحات المتاجر ما دام
  * الرمز شغّالاً (قرار صاحبة المشروع، 1–2 ديسمبر 2026)
  */
 function weekAhead(start = ''): string {
-  if (start) {
-    const s = new Date(start);
-    if (!Number.isNaN(s.getTime())) return local(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7, s.getHours(), s.getMinutes()));
-  }
-  const now = new Date();
-  return local(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, now.getHours(), 0));
+  // الخانتان بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+  return shiftZonedInput(start || nowZonedInput({ roundHour: true }), 7) || shiftZonedInput(nowZonedInput({ roundHour: true }), 7);
 }
 /** «يُتاح من» الآن على رأس الساعة، و«حتى» بعد أسبوع منها — ظاهرتان فيُرى أن النهاية محسوبة من البداية (5 ديسمبر 2026) */
 const fresh = () => {
-  const n = new Date();
-  const startsAt = local(new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), 0));
+  const startsAt = nowZonedInput({ roundHour: true });
   return { ...EMPTY, startsAt, endsAt: weekAhead(startsAt) };
 };
 const points = (bps: number) => (bps / 100).toLocaleString('en', { maximumFractionDigits: 2 });
@@ -87,7 +81,7 @@ function Redemptions({ id }: { id: string }) {
       <ul className="ac2-redemptions">
         {list.items.map((r) => (
           <li key={r.id}>
-            <strong>{r.vendor.nameAr}</strong>{' '}
+            <strong>{nameIn(locale, r.vendor)}</strong>{' '}
             <span className="ac2-muted-cell">
               {t(`فعّله ${when(r.redeemedAt, locale)} — حتى ${when(r.expiresAt, locale)}`, `Redeemed ${when(r.redeemedAt, locale)} — until ${when(r.expiresAt, locale)}`)}
             </span>{' '}
@@ -135,8 +129,8 @@ export function CommissionCodes() {
               pointsBps: Math.round(Number(f.points) * 100),
               durationDays: Number(f.days),
               ...(f.max ? { maxRedemptions: Number(f.max) } : {}),
-              ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
-              ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
+              ...(f.startsAt ? { startsAt: zonedInputToIso(f.startsAt) } : {}),
+              ...(f.endsAt ? { endsAt: zonedInputToIso(f.endsAt) } : {}),
               announce: f.announce,
             },
           }),

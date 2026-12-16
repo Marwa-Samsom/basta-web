@@ -358,8 +358,9 @@ export default function StatementPage() {
           )}
           {data && (data.nextCursor || batches.length > 0) ? (
             <div className="vm-more">
-              <span className="list-more__count num">
-                {t(`${data.rows.length} من ${Math.max(data.total ?? 0, data.rows.length)}`, `${data.rows.length} of ${Math.max(data.total ?? 0, data.rows.length)}`)}
+              {/* الجملة باتجاه الصفحة وكل رقم معزول وحده — كما في MoreButton (9 ديسمبر 2026) */}
+              <span className="list-more__count">
+                <span className="num">{data.rows.length}</span> {t('من', 'of')} <span className="num">{Math.max(data.total ?? 0, data.rows.length)}</span>
               </span>
               {batches.length > 0 ? (
                 <button type="button" className="btn btn--ghost btn--sm" disabled={loadingMore} onClick={less}>

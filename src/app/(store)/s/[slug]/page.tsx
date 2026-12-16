@@ -162,7 +162,7 @@ export default async function ShopPage({ params, searchParams }: Props) {
           <section className="sd-section" aria-labelledby="sd-shop-products">
             <div className="sd-section__head">
               <h2 id="sd-shop-products" className="sd-section__title">
-                {selected ? selected.nameAr : t('منتجات المتجر', 'Shop products')}
+                {selected ? nameIn(locale, selected) : t('منتجات المتجر', 'Shop products')}
               </h2>
               <span className="sd-section__note">
                 <span className="num">{num(total, locale)}</span>

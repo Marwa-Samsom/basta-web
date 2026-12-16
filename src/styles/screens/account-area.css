@@ -311,3 +311,8 @@
 .aa-pick--new .aa-pick__head { flex-direction: column; gap: 7px; }
 .aa-pick--new .aa-pick__label { color: var(--brand-text); font-weight: var(--weight-semi); }
 .aa-pick--new input[type='radio'] { position: absolute; inset-block-start: 13px; inset-inline-start: 13px; }
+
+/* مسح الجوال (9 ديسمبر 2026): «تراجع» في شريط الحذف 32 */
+@media (pointer: coarse), (max-width: 640px) {
+  .aa-undo__btn { block-size: 40px; }
+}

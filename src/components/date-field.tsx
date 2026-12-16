@@ -4,7 +4,7 @@ import '@/styles/screens/date-field.css';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { intlLocale } from '@/lib/i18n';
+import { intlLocale, nowZonedInput } from '@/lib/i18n';
 
 /** يوم تقويمي بلا منطقة زمنية — كل الحساب على UTC كي لا ينزلق يوم عند منتصف الليل */
 interface Day {
@@ -22,10 +22,8 @@ const parseDay = (iso: string | undefined): Day | null => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
   return m ? { y: Number(m[1]), m: Number(m[2]) - 1, d: Number(m[3]) } : null;
 };
-const today = (): Day => {
-  const now = new Date();
-  return { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() };
-};
+/** اليوم بتوقيت المنصّة لا الجهاز — قيم الخانة كلها بتوقيت المنصّة (10 ديسمبر 2026) */
+const today = (): Day => parseDay(nowZonedInput({ withTime: false }))!;
 
 /**
  * خانة تاريخ بلغة الموقع — بدل `<input type="date">` الذي يرسمه المتصفّح بلغته هو: كانت

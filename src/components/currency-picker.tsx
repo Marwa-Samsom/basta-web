@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { chooseCurrency } from '@/lib/currency';
+import { useConfirm } from '@/components/confirm';
 import type { CurrencyOption } from '@/lib/storefront';
 
 /**
@@ -15,6 +16,7 @@ export function CurrencyPicker({ current, options }: { current: string; options:
   const t = useT();
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
+  const ask = useConfirm();
   if (options.length < 2) return null;
   const label = t('عملة العرض والدفع', 'Display and payment currency');
   return (
@@ -30,7 +32,10 @@ export function CurrencyPicker({ current, options }: { current: string; options:
         disabled={busy}
         onChange={(e) => {
           setBusy(true);
-          void chooseCurrency(e.target.value);
+          // «تراجع» عن ترك تغييرات لم تُحفظ: القائمة تعود إلى العملة الحالية وتُفتح (10 ديسمبر 2026)
+          void chooseCurrency(e.target.value, ask).then((moved) => {
+            if (!moved) setBusy(false);
+          });
         }}
       >
         {options.map((c) => (

@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Feedback, FieldError, Loading, MoreButton, SearchBox, invalidProps, sendFile, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
+import { SearchIndexPanel } from '@/components/search-index-panel';
 import { Alert, ClearableInput, EmptyState } from '@/components/ui';
 import { DateField } from '@/components/date-field';
 import { useLocale, useT } from '@/components/locale';
-import { localized } from '@/lib/i18n';
+import { localized, nameIn, textIn, zonedInputToIso } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
@@ -72,11 +73,17 @@ export default function AdminStorefrontPage() {
   // اللافتات بالموضع والبحث وصفحاتها من الخادم (3 نوفمبر 2026) — كانت 223 لافتة تُجلب كلها
   const bq = new URLSearchParams({ ...(filter !== 'all' ? { filter } : {}), ...(q.trim() ? { search: q.trim() } : {}) });
   const banners = useAdminList<Banner, { counts: Record<Filter, number>; placements: Record<string, number> }>(`/admin/banners?${bq}`, (b) => b.id);
-  const featured = useAdminData<{ id: string; nameAr: string | null; vendor: string | null; active: boolean }[]>('/admin/storefront/featured');
+  const featured = useAdminData<
+    { id: string; nameAr: string | null; nameEn?: string | null; vendor: string | null; vendorEn?: string | null; active: boolean }[]
+  >('/admin/storefront/featured');
   const [productSearch, setProductSearch] = useState('');
   // منتقي المميّز بصلاحية المحتوى لا الكتالوج — مدير المحتوى وحده كان يرى «…» (ACFG-053)
   const pq = new URLSearchParams(productSearch.trim() ? { search: productSearch.trim() } : {});
-  const products = useAdminData<{ items: { id: string; nameAr: string; vendor: { nameAr: string } }[]; total: number; didYouMean?: string[] }>(`/admin/products/picker?${pq}`);
+  const products = useAdminData<{
+    items: { id: string; nameAr: string; nameEn?: string | null; vendor: { nameAr: string; nameEn?: string | null } }[];
+    total: number;
+    didYouMean?: string[];
+  }>(`/admin/products/picker?${pq}`);
   const act = useAction();
   // رسالة المميّز عنده: تحت مئات اللافتات كان رفضه يظهر أعلى الصفحة فلا يُرى
   const featuredAct = useAction();
@@ -274,8 +281,9 @@ export default function AdminStorefrontPage() {
                         // في آخر موضعها — بعدد لافتاته كلها لا بما في الصفحة
                         sort: perPlacement[draft.placement] ?? 0,
                         isActive: true,
-                        ...(draft.startsAt ? { startsAt: new Date(draft.startsAt).toISOString() } : {}),
-                        ...(draft.endsAt ? { endsAt: new Date(draft.endsAt).toISOString() } : {}),
+                        // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+                        ...(draft.startsAt ? { startsAt: zonedInputToIso(draft.startsAt) } : {}),
+                        ...(draft.endsAt ? { endsAt: zonedInputToIso(draft.endsAt) } : {}),
                       },
                     }),
                   );
@@ -334,7 +342,7 @@ export default function AdminStorefrontPage() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={media(b.imageUrl) ?? ''} alt="" className="ac2-thumb" />
                         <span className="ac2-cell">
-                          <span className="ac2-cell__main">{b.titleAr ?? '—'}</span>
+                          <span className="ac2-cell__main">{textIn(locale, b.titleAr, b.titleEn) ?? '—'}</span>
                           <span className="ac2-cell__sub num">{b.linkUrl ?? '—'}</span>
                         </span>
                       </span>
@@ -347,8 +355,8 @@ export default function AdminStorefrontPage() {
                       <span className="ac2-sortcell">
                         {b.sort}
                         {([
-                          ['up', t(`انقل ${b.titleAr ?? 'اللافتة'} للأعلى`, `Move ${b.titleAr ?? 'banner'} up`)],
-                          ['down', t(`انقل ${b.titleAr ?? 'اللافتة'} للأسفل`, `Move ${b.titleAr ?? 'banner'} down`)],
+                          ['up', t(`انقل ${b.titleAr ?? 'اللافتة'} للأعلى`, `Move ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'} up`)],
+                          ['down', t(`انقل ${b.titleAr ?? 'اللافتة'} للأسفل`, `Move ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'} down`)],
                         ] as const).map(([direction, label]) => (
                           <button
                             key={direction}
@@ -378,7 +386,7 @@ export default function AdminStorefrontPage() {
                         role="switch"
                         className="ac2-switch"
                         aria-checked={b.isActive}
-                        aria-label={t(`إظهار ${b.titleAr ?? 'اللافتة'}`, `Show ${b.titleAr ?? 'banner'}`)}
+                        aria-label={t(`إظهار ${b.titleAr ?? 'اللافتة'}`, `Show ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'}`)}
                         disabled={act.busy}
                         onClick={() =>
                           void act.run(async () => {
@@ -399,6 +407,9 @@ export default function AdminStorefrontPage() {
           <MoreButton list={banners} />
         </div>
       )}
+
+      {/* فهرس البحث وزرّ إعادة بنائه — بصلاحية الكتالوج (10 ديسمبر 2026) */}
+      <SearchIndexPanel />
 
       <section className="card card--flush" aria-label={t('المنتجات المميّزة في الرئيسية', 'Featured products on the home page')}>
         <header className="card__head">
@@ -422,8 +433,8 @@ export default function AdminStorefrontPage() {
               <li key={p.id} className="ac2-rank__item">
                 <span className="ac2-rank__num">{i + 1}</span>
                 <span className="ac2-rank__name">
-                  {p.nameAr ?? p.id.slice(0, 8)}
-                  {p.vendor ? <span className="ac2-hint"> — {p.vendor}</span> : null}
+                  {textIn(locale, p.nameAr, p.nameEn) ?? p.id.slice(0, 8)}
+                  {p.vendor ? <span className="ac2-hint"> — {textIn(locale, p.vendor, p.vendorEn)}</span> : null}
                   {p.active ? null : <span className="badge badge--warning">{t('لم يعد منشوراً — أزله قبل أي تغيير', 'No longer published — remove it before any change')}</span>}
                 </span>
                 <button type="button" className="icon-btn icon-btn--sm" disabled={i === 0 || !p.active} onClick={() => void saveFeatured(up(ids, p.id))} aria-label={t('أعلى', 'Move up')}>
@@ -462,7 +473,7 @@ export default function AdminStorefrontPage() {
                 .filter((p) => !ids.includes(p.id))
                 .map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nameAr} — {p.vendor.nameAr}
+                    {nameIn(locale, p)} — {nameIn(locale, p.vendor)}
                   </option>
                 ))}
             </select>

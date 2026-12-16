@@ -36,8 +36,9 @@ interface RefundRow {
   subOrder: { subOrderNumber: string; settlementCurrency: string; vendor: { nameAr: string; nameEn?: string | null } };
 }
 
-const RETURN_STATUS: Record<string, string> = { requested: 'بانتظار البائع', received: 'استُلم', rejected: 'رُفض' };
-const RETURN_STATUS_EN: Record<string, string> = { requested: 'Awaiting seller', received: 'Received', rejected: 'Rejected' };
+// «أُغلق» (10 ديسمبر 2026): أغلقته حالة نهائية للطلب — حسم نزاع لصالح المشتري رُدّ فيه المبلغ دون انتظار المرتجع
+const RETURN_STATUS: Record<string, string> = { requested: 'بانتظار البائع', received: 'استُلم', rejected: 'رُفض', closed: 'أُغلق مع الطلب' };
+const RETURN_STATUS_EN: Record<string, string> = { requested: 'Awaiting seller', received: 'Received', rejected: 'Rejected', closed: 'Closed with the order' };
 
 /** ثلاثة أيام بلا ردّ من المتجر — يظهر العمر بالأحمر ويصير التدخّل الإجراء الأوّل */
 // العتبة نفسها التي ينبّه بها الخادم المديرين (RETURN_STALL_DAYS في admin-alerts.scheduler)
@@ -139,7 +140,7 @@ export default function AdminReturnsPage() {
                         <span className="ao-stack">
                           <span>{localized(locale, RETURN_REASONS, RETURN_REASONS_EN)[r.reasonCode] ?? r.reasonCode}</span>
                           {r.description ? (
-                            <span className="ao-stack__sub">
+                            <span className="ao-stack__sub" data-ugc>
                               {t('«', '“')}
                               {r.description}
                               {t('»', '”')}
@@ -186,7 +187,7 @@ export default function AdminReturnsPage() {
             <Empty suggest={<DidYouMean names={refunds.data?.didYouMean} locale={locale} onPick={setSearch} />} icon="search" title={t('لا استردادات بهذا البحث', 'No refunds match this search')} actions={clear} />
           ) : (
             <Empty icon="wallet" title={t('لا استردادات', 'No refunds')}>
-              {t('تظهر هنا المبالغ المعادة للمشترين بمرجع البوابة أو التحويل.', 'Amounts refunded to buyers appear here with the gateway or transfer reference.')}
+              {t('تظهر هنا المبالغ المعادة للمشترين بمرجع البوابة.', 'Amounts refunded to buyers appear here with the gateway reference.')}
             </Empty>
           )
         ) : (
@@ -228,14 +229,15 @@ export default function AdminReturnsPage() {
                         ) : null}
                       </span>
                     </td>
-                    <td data-label={t('السبب', 'Reason')} className="wrap">
+                    <td data-label={t('السبب', 'Reason')} className="wrap" data-ugc>
                       {r.reason}
                     </td>
                     <td data-label={t('الحالة', 'Status')}>
                       <span className={`badge ${r.status === 'succeeded' ? 'badge--approved' : 'badge--warning'}`}>{localized(locale, REFUND_STATUS, REFUND_STATUS_EN)[r.status] ?? r.status}</span>
                     </td>
                     <td data-label={t('المرجع', 'Reference')} className="num">
-                      {r.providerRefundId?.replace(/^manual:/, '') ?? '—'}
+                      {/* مرجع البوابة وحده — أُلغي «manual:» مرجع الردّ بتحويل (10 ديسمبر 2026) */}
+                      {r.providerRefundId ?? '—'}
                     </td>
                   </tr>
                 ))}

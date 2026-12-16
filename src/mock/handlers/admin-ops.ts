@@ -7,10 +7,10 @@ import { db, newId, nowIso, save } from '../store';
 
 /**
  * معالجات «admin-ops» الوهمية — نصف العمليات من لوحة الإدارة: اللوحة، والمتاجر ووثائقها
- * وحساباتها البنكية، والمنتجات، والطلبات، والتحويلات، والسحوبات، والنزاعات، والمرتجعات،
+ * وحساباتها البنكية، والمنتجات، والطلبات، والسحوبات، والنزاعات، والمرتجعات،
  * والعملاء، والتقييمات. كل إجراء يغيّر الحالة المعروضة وحدها: لا دفتر ولا عمولات ولا مال حقيقي.
  *
- * Mock handlers for the admin OPERATIONS half (dashboard, vendors, products, orders, transfers,
+ * Mock handlers for the admin OPERATIONS half (dashboard, vendors, products, orders,
  * payouts, disputes, returns, customers, reviews). Visual state changes only.
  */
 
@@ -63,7 +63,7 @@ const CLOSED: SubStatus[] = ['rejected_by_vendor', 'canceled_by_customer', 'canc
 const CANCELABLE: SubStatus[] = ['awaiting_vendor', 'accepted', 'preparing', 'ready_to_ship'];
 
 function parentStatus(order: Order): string {
-  if (order.paymentStatus === 'awaiting_transfer') return 'pending_payment';
+  if (order.paymentStatus === 'failed') return 'payment_failed';
   if (order.paymentStatus === 'refunded') return 'refunded';
   const st = order.subOrders.map((s) => s.status);
   if (st.every((s) => CLOSED.includes(s))) return 'canceled';
@@ -195,7 +195,6 @@ function buyerOf(order: Order) {
 function addRefund(order: Order, sub: SubOrder, index: number, reason: string, amountMinor = subTotalMinor(sub)): void {
   const paid = order.paymentStatus === 'captured' || order.paymentStatus === 'partially_refunded';
   if (!paid) return;
-  const transfer = db().adminTransfers.find((t) => t.orderNumber === order.number);
   const refund: AdminRefund = {
     id: newId(),
     subOrderId: sub.id,
@@ -208,10 +207,9 @@ function addRefund(order: Order, sub: SubOrder, index: number, reason: string, a
     vendorNegativeMinor: null,
     reason,
     createdAt: nowIso(),
-    status: order.paymentMethod === 'bank_transfer' ? 'awaiting_transfer' : 'succeeded',
-    reference: order.paymentMethod === 'bank_transfer' ? null : 'COD',
+    status: 'succeeded',
+    reference: order.paymentMethod === 'cod' ? 'COD' : `RF-${Date.now().toString().slice(-5)}`,
     buyer: buyerOf(order),
-    paidWith: { reference: transfer?.reference ?? null, note: transfer?.note ?? null },
   };
   db().adminRefunds.unshift(refund);
 }
@@ -381,6 +379,9 @@ function vendorDetail(v: VendorRec, lang: Lang) {
     approvedAt: m.approvedAt,
     settlementCurrency: v.currency,
     descriptionAr: v.descriptionAr || null,
+    descriptionEn: shopById(v.id)?.descriptionEn || null,
+    shippingPolicyEn: shopById(v.id)?.shippingPolicyEn || null,
+    returnPolicyEn: shopById(v.id)?.returnPolicyEn || null,
     shippingPolicyAr: v.shippingPolicyAr || null,
     returnPolicyAr: v.returnPolicyAr || null,
     documents: docsOf(v.id).map(docView),
@@ -580,109 +581,15 @@ post('/admin/products/:id/block', (req) => {
   return productDetail(p);
 });
 
-// ——— التحويلات البنكية ———
-
-function transferAmount(orderNumber: string, fallback: number): number {
-  const order = db().orders.find((o) => o.number === orderNumber);
-  return order ? grandTotal(order) : fallback;
-}
-
-get('/admin/payments/transfers', (req) => {
-  const q = searchOf(req);
-  const rows = db().adminTransfers.filter((t) => t.status === 'waiting' && matches(q, t.orderNumber, t.buyer.name, t.buyer.email, t.buyer.phone));
-  const page = pageOf(sorted(rows, req, (t) => t.placedAt, 'oldest'), req, 50);
-  return {
-    ...page,
-    items: page.items.map((t) => ({
-      orderNumber: t.orderNumber,
-      placedAt: t.placedAt,
-      expiresAt: t.expiresAt,
-      expired: new Date(t.expiresAt).getTime() <= Date.now(),
-      amountMinorUnits: String(transferAmount(t.orderNumber, t.amountMinor)),
-      currency: t.currency,
-      storeCount: t.storeCount,
-      buyer: t.buyer,
-    })),
-  };
-});
-
-get('/admin/payments/transfers/confirmed', (req) => {
-  const q = searchOf(req);
-  const rows = db().adminTransfers.filter((t) => t.status === 'confirmed' && matches(q, t.orderNumber, t.buyer.name, t.reference, t.note));
-  const page = pageOf(sorted(rows, req, (t) => t.confirmedAt), req, 50);
-  return {
-    ...page,
-    items: page.items.map((t) => ({
-      orderNumber: t.orderNumber,
-      buyerName: t.buyer.name,
-      amountMinorUnits: String(transferAmount(t.orderNumber, t.amountMinor)),
-      currency: t.currency,
-      reference: t.reference,
-      note: t.note,
-      confirmedAt: t.confirmedAt,
-      confirmedBy: t.confirmedBy,
-    })),
-  };
-});
-
-post('/admin/payments/transfers/:number/confirm', (req) => {
-  const t = db().adminTransfers.find((x) => x.orderNumber === req.params.number && x.status === 'waiting');
-  if (!t) return notFound(req);
-  const reference = str(req.body?.reference).trim();
-  if (!reference) return fail(400, tr(req, 'اكتب مرجع التحويل.', 'Write the transfer reference.'));
-  t.status = 'confirmed';
-  t.reference = reference;
-  t.note = str(req.body?.note).trim() || null;
-  t.confirmedAt = nowIso();
-  t.confirmedBy = req.lang === 'en' ? 'Sara Ahmad' : 'سارة أحمد';
-  const order = db().orders.find((o) => o.number === t.orderNumber);
-  if (order) order.paymentStatus = 'captured';
-  save();
-  return { ok: true, orderNumber: t.orderNumber };
-});
-
-function refundRow(r: AdminRefund, lang: Lang) {
-  const s = shopById(r.vendorId);
-  return {
-    id: r.id,
-    amountMinorUnits: String(r.amountMinor),
-    currency: r.currency,
-    reason: r.reason,
-    createdAt: r.createdAt,
-    orderNumber: r.orderNumber,
-    subOrderNumber: r.subOrderNumber,
-    store: s ? (lang === 'en' ? s.nameEn : s.nameAr) : '—',
-    buyer: r.buyer,
-    paidWith: r.paidWith,
-  };
-}
-
-get('/admin/refunds/awaiting-transfer', (req) => {
-  const q = searchOf(req);
-  const rows = db().adminRefunds.filter((r) => r.status === 'awaiting_transfer' && matches(q, r.orderNumber, r.subOrderNumber, r.buyer.name, r.paidWith.reference));
-  const page = pageOf(sorted(rows, req, (r) => r.createdAt, 'oldest'), req, 50);
-  return { ...page, items: page.items.map((r) => refundRow(r, req.lang)) };
-});
-
-post('/admin/refunds/:id/transfer', (req) => {
-  const r = db().adminRefunds.find((x) => x.id === req.params.id);
-  if (!r) return notFound(req);
-  const reference = str(req.body?.reference).trim();
-  if (reference.length < 3) return fail(400, tr(req, 'اكتب مرجع التحويل.', 'Write the transfer reference.'));
-  r.status = 'succeeded';
-  r.reference = reference;
-  save();
-  return refundRow(r, req.lang);
-});
-
 // ——— طلبات السحب ———
 
-function payoutRow(id: string, lang: Lang) {
+function payoutRow(id: string) {
   const p = db().adminPayouts.find((x) => x.id === id)!;
   const s = shopById(p.vendorId);
   return {
     id: p.id,
-    vendor: s ? (lang === 'en' ? s.nameEn : s.nameAr) : '—',
+    vendor: s?.nameAr ?? '—',
+    vendorEn: s?.nameEn ?? null,
     currency: p.currency,
     amountMinorUnits: String(p.amountMinor),
     status: p.status,
@@ -704,7 +611,14 @@ get('/admin/finance/payouts', (req) => {
     return matches(q, s?.nameAr, s?.nameEn, s?.slug, p.transferReference);
   });
   const page = pageOf(sorted(rows, req, (p) => p.requestedAt), req, 50);
-  return { ...page, items: page.items.map((p) => payoutRow(p.id, req.lang)) };
+  return { ...page, items: page.items.map((p) => payoutRow(p.id)) };
+});
+
+/** بيانات الحساب كاملة — أرقام وهمية تنتهي بالأربعة المعروضة */
+get('/admin/finance/payouts/:id/bank', (req) => {
+  const p = db().adminPayouts.find((x) => x.id === req.params.id);
+  if (!p) return notFound(req);
+  return { holderName: p.bank.holderName, bankName: p.bank.bankName, iban: `JO00 DEMO 0000 0000 0000 0000 00${p.bank.ibanLast4.slice(0, 2)} ${p.bank.ibanLast4.slice(2)}`, swift: null };
 });
 
 post('/admin/finance/payouts/:id/:action', (req) => {
@@ -735,7 +649,7 @@ post('/admin/finance/payouts/:id/:action', (req) => {
       return notFound(req);
   }
   save();
-  return payoutRow(p.id, req.lang);
+  return payoutRow(p.id);
 });
 
 post('/admin/finance/release-due', () => ({ released: 0, ok: true }));
@@ -863,7 +777,7 @@ get('/admin/returns/refunds', (req) => {
         currency: r.currency,
         reason: r.reason,
         status: r.status,
-        providerRefundId: r.reference ? `manual:${r.reference}` : null,
+        providerRefundId: r.reference,
         createdAt: r.createdAt,
         vendorNegative: r.vendorNegativeMinor === null ? null : String(r.vendorNegativeMinor),
         subOrder: { subOrderNumber: r.subOrderNumber, settlementCurrency: settlement, vendor: { nameAr: v.nameAr, nameEn: v.nameEn } },
@@ -989,7 +903,7 @@ post('/admin/reviews/:id/moderate', (req) => {
 
 get('/admin/dashboard', () => {
   const since = NOW - 30 * 24 * HOUR;
-  const paid = db().orders.filter((o) => o.paymentStatus !== 'awaiting_transfer' && new Date(o.createdAt).getTime() >= since);
+  const paid = db().orders.filter((o) => o.paymentStatus !== 'failed' && new Date(o.createdAt).getTime() >= since);
   type Acc = { orders: Set<string>; gross: number; refunded: number; commission: number; fx: number };
   const by = new Map<string, Acc>();
   for (const o of paid) {

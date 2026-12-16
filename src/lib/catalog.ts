@@ -22,8 +22,10 @@ export interface VariantOption {
   attributeId: string;
   attributeCode: string;
   nameAr: string;
+  nameEn?: string | null;
   valueId: string;
   valueAr: string;
+  valueEn?: string | null;
   hexColor: string | null;
 }
 
@@ -58,6 +60,8 @@ export interface ProductImage {
   /** قيمة الخيار التي تظهر معها الصورة (اللون الأحمر) — أو null للجميع */
   optionValueId: string | null;
   altAr: string | null;
+  /** وصف الصورة بالإنجليزية — الخادم يعيده (ProductImageView.altEn) */
+  altEn?: string | null;
   width: number | null;
   height: number | null;
   sort: number;
@@ -123,6 +127,8 @@ export interface LowStockRow {
   sku: string;
   productId: string;
   productNameAr: string;
+  /** يراه البائع حين يكون الموقع بالإنجليزية (9 ديسمبر 2026) */
+  productNameEn: string | null;
 }
 
 /** فئة من فئات المتجر — يديرها البائع وحده (14 أكتوبر 2026) */

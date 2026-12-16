@@ -22,7 +22,7 @@ interface Dashboard {
 /** `hot`: الطابور الذي يتأخّر فيه أحد — يُلوَّن بالتحذير ما دام فيه شيء */
 const QUEUES: { key: keyof Dashboard['queues']; label: string; labelEn: string; sub: string; subEn: string; href: string; icon: IconName; hot: boolean }[] = [
   { key: 'vendors', label: 'متاجر تنتظر الاعتماد', labelEn: 'Shops awaiting approval', sub: 'الأقدم أولاً', subEn: 'Oldest first', href: '/admin/vendors', icon: 'store', hot: true },
-  { key: 'payouts', label: 'طلبات تحويل', labelEn: 'Payout requests', sub: 'بانتظار الموافقة أو التحويل', subEn: 'Awaiting approval or transfer', href: '/admin/payouts', icon: 'wallet', hot: false },
+  { key: 'payouts', label: 'طلبات سحب', labelEn: 'Payout requests', sub: 'بانتظار الموافقة أو التحويل', subEn: 'Awaiting approval or transfer', href: '/admin/payouts', icon: 'wallet', hot: false },
   { key: 'disputes', label: 'نزاعات مفتوحة', labelEn: 'Open disputes', sub: 'مفتوحة ومصعَّدة — الرصيد مجمَّد', subEn: 'Open and escalated — balance frozen', href: '/admin/disputes', icon: 'scale', hot: true },
   // القائمة نفسها التي يعدّها: كانت تفتح كل «قيد التنفيذ» فيضيع الطلب بين المئات
   { key: 'overdueAcceptance', label: 'طلبات فرعية قاربت مهلة القبول', labelEn: 'Shop orders near the acceptance deadline', sub: 'أقل من 12 ساعة على انقضاء المهلة', subEn: 'Less than 12 hours left to accept', href: '/admin/orders?due=acceptance', icon: 'clock', hot: true },

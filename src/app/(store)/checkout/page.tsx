@@ -22,13 +22,8 @@ import { useFieldErrors } from '@/lib/field-errors';
 interface OrderResult {
   orderId: string;
   orderNumber: string;
-  outcome: 'paid' | 'failed' | 'requires_action' | 'awaiting_transfer' | 'pending';
+  outcome: 'paid' | 'failed' | 'requires_action' | 'pending';
 }
-
-/** كيف يدفع المشتري — من الخادم: بطاقة (الوهمي في التطوير) أو تحويل تؤكّده الإدارة */
-type PaymentMethod =
-  | { method: 'card' }
-  | { method: 'bank_transfer'; windowHours: number; ready: boolean; cliq: boolean };
 
 const HERE = '/checkout';
 
@@ -82,7 +77,7 @@ function addressFieldOf(path: string): AddressField | null {
  * ما كتبه المشتري في تبويبه. البطاقة المرفوضة تنقله إلى «لم يكتمل الدفع»، و«أعد المحاولة»
  * تفتح صفحة دفع جديدة — فكان يكتب الهاتف والعنوان من جديد والصفحة تقول «سلّتك كما هي»
  * (J-08، 20 أكتوبر 2026). باسم الحساب: حساب آخر يدخل التبويب نفسه لا يرى عنوان غيره.
- * يُمحى حين يُدفع الطلب أو يُحجز بانتظار التحويل، ويبقى للمرفوض والمعلّق.
+ * يُمحى حين يُدفع الطلب، ويبقى للمرفوض والمعلّق.
  */
 const DRAFT_KEY = 'basta.checkoutDraft';
 
@@ -216,14 +211,10 @@ function CheckoutForm() {
   const [restored] = useState(readDraft);
   const [address, setAddress] = useState<AddressForm>(() => restored ?? BLANK_ADDRESS);
   const [card, setCard] = useState<string>('tok_success');
-  const [payment, setPayment] = useState<PaymentMethod | null>(null);
   /**
-   * تعذّر جلب طريقة الدفع. كان الخطأ يُبتلع فيبقى «جارٍ تحميل طريقة الدفع…» للأبد و«ادفع»
-   * معطّلاً بلا سبب (CHK-061، 31 أكتوبر 2026) — الآن يُقال، و«أعد المحاولة» يجلبها ثانيةً
+   * الدفع بالبطاقة وحدها (قرار صاحبة المشروع 10 ديسمبر 2026): أُلغي التحويل البنكي وكليك كلياً،
+   * فلا طريقة دفع تُجلب من الخادم ولا اختيار — نموذج البطاقة يظهر مباشرة. لاحقاً بوّابة بطاقات حقيقية وPayPal
    */
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [paymentAttempt, setPaymentAttempt] = useState(0);
-  const transfer = payment?.method === 'bank_transfer' ? payment : null;
   /**
    * الإجمالي محسوب لعنوان بعينه: الشحن والضريبة ببلده ومنطقته ومدينته. تغيير
    * أيٍّ منها بعد «احسب الشحن» كان يُبقي الإجمالي القديم معروضاً تحت «ادفع»،
@@ -232,6 +223,8 @@ function CheckoutForm() {
    */
   const [quoted, setQuoted] = useState<{ key: string; view: CartView } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // دفع سابق لهذه السلة لم تُعرف نتيجته (CART_IN_CHECKOUT): رقم طلبه ليفتح صفحته وينتظرها (10 ديسمبر 2026)
+  const [pendingOrder, setPendingOrder] = useState<string | null>(null);
   const [blockers, setBlockers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   // خطأ كل خانة تحتها بإطار أحمر؛ والشريط لما لا يخصّ خانة — السلة، المخزون، الدفع (1 ديسمبر 2026)
@@ -298,20 +291,6 @@ function CheckoutForm() {
 
   useEffect(() => {
     let alive = true;
-    api<PaymentMethod>('/checkout/payment-method')
-      .then((m) => {
-        if (alive) setPayment(m);
-      })
-      .catch((err: unknown) => {
-        if (alive) setPaymentError(err instanceof Error ? err.message : t('تعذّر الاتصال بالخادم.', "Couldn't reach the server."));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [paymentAttempt, t, returned]);
-
-  useEffect(() => {
-    let alive = true;
     api<{ items: SavedAddress[] }>('/me/addresses')
       .then(({ items }) => {
         if (!alive || items.length === 0) return;
@@ -361,6 +340,7 @@ function CheckoutForm() {
     if (!quote) return;
     setBusy(true);
     setError(null);
+    setPendingOrder(null);
     const cart = cartHeaders();
     const key = attemptKey(cart['x-cart-token'] ?? null);
     let leaving = false;
@@ -373,7 +353,7 @@ function CheckoutForm() {
             ...address,
             ...(address.building ? {} : { building: undefined }),
           },
-          paymentToken: transfer ? 'bank_transfer' : card,
+          paymentToken: card,
           // ما يراه تحت «ادفع» — الخادم لا يخصم غيره
           expectedTotal: quote.totals.total.minorUnits,
           expectedCurrency: quote.currency,
@@ -382,9 +362,9 @@ function CheckoutForm() {
       // الخادم أجاب بطلب معروف — مدفوعاً أو مرفوضاً أو معلّقاً تحسمه المصالحة.
       // الشراء التالية (بطاقة أخرى، أو سلة جديدة) محاولة جديدة بمفتاح جديد
       endAttempt();
-      // دُفع أو حُجز بانتظار التحويل: انتهى هذا الشراء، والتالي يبدأ من العنوان المحفوظ لا من مسوّدته
-      if (result.outcome === 'paid' || result.outcome === 'awaiting_transfer') writeDraft(null);
-      // الخادم فرّغ السلة (دُفع الطلب أو حُجز بانتظار التحويل) — الرأس يعيد قراءة عدّادها
+      // دُفع: انتهى هذا الشراء، والتالي يبدأ من العنوان المحفوظ لا من مسوّدته
+      if (result.outcome === 'paid') writeDraft(null);
+      // الخادم فرّغ السلة (دُفع الطلب) — الرأس يعيد قراءة عدّادها
       window.dispatchEvent(new Event(CART_EVENT));
       leaving = true;
       router.push(`/orders/${result.orderNumber}`);
@@ -396,6 +376,9 @@ function CheckoutForm() {
       }
       if (err instanceof ApiError && Array.isArray(err.details?.['blockers'])) {
         setBlockers(err.details['blockers'] as string[]);
+      }
+      if (err instanceof ApiError && err.details?.['reason'] === 'CART_IN_CHECKOUT' && typeof err.details['orderNumber'] === 'string') {
+        setPendingOrder(err.details['orderNumber']);
       }
       // تغيّر الإجمالي في الخادم (سعر، شحن، كوبون، سلة من تبويب آخر): يُعاد
       // الحساب ليرى الجديد، ولا يُدفع حتى يضغط «ادفع» عليه
@@ -429,9 +412,7 @@ function CheckoutForm() {
     address.street.trim().length < 2 ? t('الشارع ورقم البناء', 'Street and building number') : null,
     digitsOnly(address.phone).length < 7 ? t('الهاتف', 'Phone') : null,
   ].filter((m): m is string => m !== null);
-  // التحويل بلا بيانات حساب مضبوطة يُرفض في الخادم — الزر لا يَعِد بما لن يقبله
-  const ready =
-    !cartEmpty && quote !== null && quote.itemCount > 0 && blockers.length === 0 && missing.length === 0 && payment !== null && (!transfer || transfer.ready);
+  const ready = !cartEmpty && quote !== null && quote.itemCount > 0 && blockers.length === 0 && missing.length === 0;
 
   // الخطوة الحالية: أوّل خطوة لم تكتمل. الدفع مختار دائماً، فحين يُحسب الشحن بلا موانع تصير المراجعة هي الحالية
   const step = !contactOk ? 1 : quote === null ? 2 : blockers.length > 0 ? 3 : 5;
@@ -453,7 +434,17 @@ function CheckoutForm() {
           {t('لا شيء تدفع ثمنه بعد — أضف ما يعجبك من المتاجر ثم عُد إلى هنا.', 'Nothing to pay for yet — add what you like from the shops, then come back here.')}
         </EmptyState>
       ) : null}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? (
+        <Alert tone="danger">
+          {error}
+          {pendingOrder ? (
+            <>
+              {' '}
+              <Link href={`/orders/${pendingOrder}`}>{t(`تابع الطلب ${pendingOrder}`, `Track order ${pendingOrder}`)}</Link>
+            </>
+          ) : null}
+        </Alert>
+      ) : null}
       {/* موانع حساب قديم لعنوان تغيّر لا تُعرض — تُحسب من جديد مع الشحن */}
       {blockers.length > 0 && !stale ? (
         <Alert tone="warning" title={t('قبل الدفع', 'Before you pay')}>
@@ -465,7 +456,8 @@ function CheckoutForm() {
         </Alert>
       ) : null}
 
-      <div className="sp-layout sp-layout--checkout">
+      {/* سلة فارغة: رسالتها ورابط التسوّق وحدهما — لا نموذج ولا شريط «ادفع» معطّل تحتها (9 ديسمبر 2026) */}
+      <div className="sp-layout sp-layout--checkout" hidden={cartEmpty}>
         <div className="sp-main">
           <Section n={1} title={t('بيانات التواصل', 'Contact details')} state={stateOf(1)}>
             <div className="sp-fields">
@@ -639,91 +631,30 @@ function CheckoutForm() {
           </Section>
 
           <Section n={4} title={t('الدفع', 'Payment')} state={stateOf(4)}>
-            {payment === null && paymentError ? (
-              <Alert tone="danger" title={t('تعذّر تحميل طريقة الدفع', "Couldn't load the payment method")}>
-                <p>
-                  {paymentError} {t('عنوانك والشحن المحسوب باقيان.', 'Your address and calculated shipping are kept.')}
-                </p>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  onClick={() => {
-                    setPaymentError(null);
-                    setPaymentAttempt((n) => n + 1);
-                  }}
-                >
-                  <Icon name="refresh" size={15} />
-                  {t('أعد المحاولة', 'Try again')}
-                </button>
-              </Alert>
-            ) : payment === null ? (
-              <Spinner label={t('جارٍ تحميل طريقة الدفع…', 'Loading payment method…')} />
-            ) : transfer ? (
-              <>
-                <div className="sp-pay sp-pay--static">
-                  <Icon name="wallet" size={19} />
-                  <span className="sp-pay__label">
-                    {transfer.cliq ? t('تحويل عبر كليك أو تحويل بنكي', 'CliQ or bank transfer') : t('تحويل بنكي', 'Bank transfer')}
-                  </span>
-                </div>
-                {transfer.ready ? (
-                  <ol className="sp-transfer__steps">
-                    <li>
-                      {t(
-                        `تضغط «أكّد الطلب» فنحجز لك القطع ${transfer.windowHours} ساعة — بلا أي خصم.`,
-                        `You press “Confirm order” and we reserve the items for you for ${transfer.windowHours} ${transfer.windowHours === 1 ? 'hour' : 'hours'} — with no charge.`,
-                      )}
-                    </li>
-                    <li>
-                      {t(
-                        'نعرض لك المبلغ وبيانات الحساب، فتحوّل من تطبيق بنكك وتكتب رقم الطلب في الملاحظة.',
-                        'We show you the amount and the account details; you transfer from your banking app and write the order number in the note.',
-                      )}
-                    </li>
-                    <li>
-                      {t(
-                        'نؤكّد وصول التحويل ونرسل طلبك إلى المتاجر، ونبلغك حينها.',
-                        'We confirm the transfer has arrived, send your order to the shops, and let you know.',
-                      )}
-                    </li>
-                  </ol>
-                ) : (
-                  <Alert tone="warning">
-                    {t(
-                      'الدفع غير متاح الآن — نضبط بيانات التحويل. سلّتك محفوظة، جرّب بعد قليل.',
-                      "Payment isn't available right now — we're setting up the transfer details. Your cart is saved; try again shortly.",
-                    )}
-                  </Alert>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="sp-note sp-note--xs">
-                  <Icon name="info" size={14} />
-                  {t('بيئة تجريبية: اختر كيف تتصرّف البطاقة.', 'Test environment: choose how the card behaves.')}
-                </p>
-                <fieldset className="sp-fieldset">
-                  <legend className="visually-hidden">{t('بطاقة الدفع', 'Payment card')}</legend>
-                  {TEST_CARDS.map((c) => (
-                    <label key={c.token} className="sp-pay">
-                      <input
-                        type="radio"
-                        name="card"
-                        value={c.token}
-                        checked={card === c.token}
-                        onChange={() => setCard(c.token)}
-                      />
-                      <Icon name="card" size={19} />
-                      <span className="sp-pay__label">{t(c.label, c.en)}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                <p className="sp-note">
-                  <Icon name="lock" size={13} />
-                  {t('تُعالَج البطاقة عند بوّابة الدفع.', 'The card is processed by the payment gateway.')}
-                </p>
-              </>
-            )}
+            <p className="sp-note sp-note--xs">
+              <Icon name="info" size={14} />
+              {t('بيئة تجريبية: اختر كيف تتصرّف البطاقة.', 'Test environment: choose how the card behaves.')}
+            </p>
+            <fieldset className="sp-fieldset">
+              <legend className="visually-hidden">{t('بطاقة الدفع', 'Payment card')}</legend>
+              {TEST_CARDS.map((c) => (
+                <label key={c.token} className="sp-pay">
+                  <input
+                    type="radio"
+                    name="card"
+                    value={c.token}
+                    checked={card === c.token}
+                    onChange={() => setCard(c.token)}
+                  />
+                  <Icon name="card" size={19} />
+                  <span className="sp-pay__label">{t(c.label, c.en)}</span>
+                </label>
+              ))}
+            </fieldset>
+            <p className="sp-note">
+              <Icon name="lock" size={13} />
+              {t('تُعالَج البطاقة عند بوّابة الدفع.', 'The card is processed by the payment gateway.')}
+            </p>
           </Section>
 
           <Section n={5} title={t('المراجعة', 'Review')} state={stateOf(5)}>
@@ -833,10 +764,8 @@ function CheckoutForm() {
               {busy ? (
                 <>
                   <span className="spinner" aria-hidden />
-                  {transfer ? t('جارٍ تأكيد الطلب…', 'Confirming order…') : t('جارٍ الدفع…', 'Paying…')}
+                  {t('جارٍ الدفع…', 'Paying…')}
                 </>
-              ) : transfer ? (
-                t('أكّد الطلب', 'Confirm order')
               ) : (
                 t('ادفع', 'Pay')
               )}
@@ -849,15 +778,10 @@ function CheckoutForm() {
             ) : null}
             <p className="sp-note">
               <Icon name="lock" size={13} />
-              {transfer
-                ? t(
-                    `لا يُخصم شيء — تحوّل أنت المبلغ بعد التأكيد، والقطع محجوزة لك ${transfer.windowHours} ساعة.`,
-                    `Nothing is charged — you transfer the amount after confirming, and the items stay reserved for you for ${transfer.windowHours} ${transfer.windowHours === 1 ? 'hour' : 'hours'}.`,
-                  )
-                : t(
-                    'لا يُخصم شيء قبل أن تضغط «ادفع»، والمخزون يُحجز لك لحظتها.',
-                    'Nothing is charged until you press “Pay”, and the stock is reserved for you at that moment.',
-                  )}
+              {t(
+                'لا يُخصم شيء قبل أن تضغط «ادفع»، والمخزون يُحجز لك لحظتها.',
+                'Nothing is charged until you press “Pay”, and the stock is reserved for you at that moment.',
+              )}
             </p>
           </div>
         </aside>

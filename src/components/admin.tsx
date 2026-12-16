@@ -315,10 +315,40 @@ export function SearchBox({
   label: string;
   className?: string;
 }) {
+  /**
+   * البحث بتأخير 300 مللي ثانية (10 ديسمبر 2026): الخانة تعرض ما يُكتب فوراً، و`onChange` — ومعه طلب
+   * القائمة — بعد أن يتوقّف الكتابة. كان كل حرف طلباً، وردود الحروف السابقة تتسابق. المسح و Enter فوراً،
+   * وقيمة تتغيّر من خارج الخانة («امسح البحث»، «هل تقصد…؟») تحلّ محلّ ما فيها.
+   */
+  const [draft, setDraft] = useState(value);
+  const [outer, setOuter] = useState(value);
+  if (value !== outer) {
+    setOuter(value);
+    setDraft(value);
+  }
+  const emit = useRef(onChange);
+  useEffect(() => {
+    emit.current = onChange;
+  }, [onChange]);
+  useEffect(() => {
+    if (draft === value) return;
+    const timer = setTimeout(() => emit.current(draft), draft.trim() === '' ? 0 : 300);
+    return () => clearTimeout(timer);
+  }, [draft, value]);
   return (
     <span className={`input-icon ${className}`}>
       <Icon name="search" size={15} />
-      <input className="field__control" type="search" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} />
+      <input
+        className="field__control"
+        type="search"
+        placeholder={placeholder}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && draft !== value) emit.current(draft);
+        }}
+        aria-label={label}
+      />
     </span>
   );
 }

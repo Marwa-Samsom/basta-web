@@ -43,9 +43,6 @@ const KINDS: Record<string, { title: string; en: string; icon: IconName; tone: T
   order_canceled: { title: 'أُلغي جزء من طلبك', en: 'Part of your order was canceled', icon: 'alert', tone: 'danger' },
   return_rejected: { title: 'رُفض طلب الإرجاع', en: 'Return request rejected', icon: 'alert', tone: 'warning' },
   refund_issued: { title: 'أُعيد إليك مبلغ', en: 'An amount was refunded to you', icon: 'wallet', tone: 'success' },
-  refund_transferred: { title: 'حوّلنا لك مبلغاً', en: 'We transferred an amount to you', icon: 'wallet', tone: 'success' },
-  order_awaiting_transfer: { title: 'طلبك بانتظار تحويلك', en: 'Your order is awaiting your transfer', icon: 'clock', tone: 'warning' },
-  transfer_expired: { title: 'أُلغي طلب لم يصل تحويله', en: "An order was canceled — its transfer didn't arrive", icon: 'alert', tone: 'danger' },
   dispute_message: { title: 'رسالة جديدة في نزاعك', en: 'New message in your dispute', icon: 'shield', tone: 'info' },
   dispute_escalated: { title: 'صُعِّد نزاعك للإدارة', en: 'Your dispute was escalated to admin', icon: 'shield', tone: 'warning' },
   dispute_resolved: { title: 'حُسم نزاعك', en: 'Your dispute was resolved', icon: 'shield', tone: 'info' },
@@ -385,7 +382,9 @@ export default function NotificationsPage() {
           ))}
           {cursor || batches.length > 0 ? (
             <div className="aa-more">
-              <span className="list-more__count num">{t(`${items.length} من ${Math.max(total, items.length)}`, `${items.length} of ${Math.max(total, items.length)}`)}</span>
+              <span className="list-more__count">
+                <span className="num">{items.length}</span> {t('من', 'of')} <span className="num">{Math.max(total, items.length)}</span>
+              </span>
               {batches.length > 0 ? (
                 <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={less}>
                   {t('السابق', 'Previous')}

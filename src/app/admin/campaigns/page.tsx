@@ -9,9 +9,10 @@ import { ClearableInput, EmptyState } from '@/components/ui';
 import { DateField } from '@/components/date-field';
 import { api } from '@/lib/api';
 import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
-import { formatDate, localized, nameIn, type Locale } from '@/lib/i18n';
+import { formatDate, isoToZonedInput, localized, nameIn, zonedInputToIso, type Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useFieldErrors } from '@/lib/field-errors';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type FormKey = 'nameAr' | 'nameEn' | 'placement' | 'startsAt' | 'endsAt' | 'couponId' | 'visitorPlacement' | 'visitorImage';
 const FORM_KEYS: readonly string[] = ['nameAr', 'nameEn', 'placement', 'startsAt', 'endsAt', 'couponId'];
@@ -47,17 +48,18 @@ interface Campaign {
 
 interface Participant {
   joinedAt: string;
-  shop: { id: string; nameAr: string; slug: string; status: string };
+  shop: { id: string; nameAr: string; nameEn?: string | null; slug: string; status: string };
   coupon: { id: string; code: string; type: string; valueBps: number | null; valueMinorUnits: string | null; currency: string | null; usedCount: number; isActive: boolean; startsAt: string | null; endsAt: string | null };
 }
 
 interface CampaignProduct {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   slug: string;
   status: string;
   isDeleted: boolean;
-  shop: { nameAr: string; status?: string };
+  shop: { nameAr: string; nameEn?: string | null; status?: string };
   visible?: boolean;
   thumbnail: string | null;
 }
@@ -69,8 +71,9 @@ interface Detail extends Omit<Campaign, 'productCount' | 'scope' | 'participants
 interface SearchHit {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   slug: string;
-  shop: { nameAr: string };
+  shop: { nameAr: string; nameEn?: string | null };
   thumbnail: string | null;
 }
 
@@ -118,12 +121,8 @@ const scopeOf = (c: Campaign, locale: Locale = 'ar') => {
 
 const day = (iso: string, locale: Locale = 'ar') => formatDate(locale, iso, 'dayMonth');
 
-/** قيمة حقل datetime-local بتوقيت المتصفّح من لحظة ISO */
-const toLocalInput = (iso: string) => {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+/** قيمة خانة الوقت من لحظة ISO — بتوقيت المنصّة لا المتصفّح، كالعرض (10 ديسمبر 2026) */
+const toLocalInput = (iso: string) => isoToZonedInput(iso);
 
 const EMPTY = {
   nameAr: '',
@@ -209,8 +208,9 @@ export default function AdminCampaignsPage() {
       // الفارغة تمحو: الزائر الإنجليزي يرى الاسم العربي
       nameEn: v.nameEn.trim(),
       placement: v.placement,
-      startsAt: new Date(v.startsAt).toISOString(),
-      endsAt: new Date(v.endsAt).toISOString(),
+      // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+      startsAt: zonedInputToIso(v.startsAt),
+      endsAt: zonedInputToIso(v.endsAt),
       // النافذتان بحالتهما في النموذج — الإزالة null والإيقاف false
       visitorPopup: v.visitor ? { placement: v.visitorPlacement, imageKey: v.visitorImageKey || null } : null,
       inviteVendors: v.invite,
@@ -629,11 +629,14 @@ export default function AdminCampaignsPage() {
  */
 function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClose: () => void; onSaved: () => void }) {
   const t = useT();
+  const locale = useLocale();
   const detail = useAdminData<Detail>(`/admin/campaigns/${campaign.id}`);
   const act = useAction();
   // المسوّدة المحلية؛ قبل أول تعديل هي ما في الخادم
   const [draft, setItems] = useState<CampaignProduct[] | null>(null);
   const [dirty, setDirty] = useState(false);
+  // زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحو ما لم يُحفظ (10 ديسمبر 2026)
+  useUnsavedCheck(() => dirty);
   const [term, setTerm] = useState('');
   const [results, setResults] = useState<SearchHit[]>([]);
   const [drag, setDrag] = useState<number | null>(null);
@@ -666,7 +669,7 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
     const next = [...items];
     const [x] = next.splice(from, 1);
     next.splice(to, 0, x!);
-    update(next, t(`${x!.nameAr}: الموضع ${to + 1} من ${next.length}`, `${x!.nameAr}: position ${to + 1} of ${next.length}`));
+    update(next, t(`${x!.nameAr}: الموضع ${to + 1} من ${next.length}`, `${nameIn(locale, x!)}: position ${to + 1} of ${next.length}`));
   };
   const ids = new Set(items.map((p) => p.id));
   const full = items.length >= MAX;
@@ -729,22 +732,22 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
                 <span className="ac2-order__thumb" aria-hidden />
               )}
               <span className="ac2-cell ac2-order__name">
-                <span className="ac2-cell__main">{p.nameAr}</span>
-                <span className="ac2-cell__sub">{p.shop.nameAr}</span>
+                <span className="ac2-cell__main">{nameIn(locale, p)}</span>
+                <span className="ac2-cell__sub">{nameIn(locale, p.shop)}</span>
               </span>
               {p.visible === false ? <span className="badge badge--warning">{t('مخفي من الواجهة', 'Hidden from the storefront')}</span> : null}
               <span className="ac2-order__btns">
-                <button type="button" className="icon-btn icon-btn--sm" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={t(`انقل ${p.nameAr} أعلى`, `Move ${p.nameAr} up`)}>
+                <button type="button" className="icon-btn icon-btn--sm" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={t(`انقل ${p.nameAr} أعلى`, `Move ${nameIn(locale, p)} up`)}>
                   <Icon name="chev-down" size={14} className="ac2-flip" />
                 </button>
-                <button type="button" className="icon-btn icon-btn--sm" disabled={i === items.length - 1} onClick={() => move(i, i + 1)} aria-label={t(`انقل ${p.nameAr} أسفل`, `Move ${p.nameAr} down`)}>
+                <button type="button" className="icon-btn icon-btn--sm" disabled={i === items.length - 1} onClick={() => move(i, i + 1)} aria-label={t(`انقل ${p.nameAr} أسفل`, `Move ${nameIn(locale, p)} down`)}>
                   <Icon name="chev-down" size={14} />
                 </button>
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
-                  onClick={() => update(items.filter((x) => x.id !== p.id), t(`أُزيل ${p.nameAr}`, `Removed ${p.nameAr}`))}
-                  aria-label={t(`أزل ${p.nameAr}`, `Remove ${p.nameAr}`)}
+                  onClick={() => update(items.filter((x) => x.id !== p.id), t(`أُزيل ${p.nameAr}`, `Removed ${nameIn(locale, p)}`))}
+                  aria-label={t(`أزل ${p.nameAr}`, `Remove ${nameIn(locale, p)}`)}
                 >
                   {t('إزالة', 'Remove')}
                 </button>
@@ -777,8 +780,8 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
               .map((r) => (
                 <li key={r.id} className="ac2-order__result">
                   <span className="ac2-cell ac2-order__name">
-                    <span className="ac2-cell__main">{r.nameAr}</span>
-                    <span className="ac2-cell__sub">{r.shop.nameAr}</span>
+                    <span className="ac2-cell__main">{nameIn(locale, r)}</span>
+                    <span className="ac2-cell__sub">{nameIn(locale, r.shop)}</span>
                   </span>
                   <button
                     type="button"
@@ -787,10 +790,10 @@ function OrderPanel({ campaign, onClose, onSaved }: { campaign: Campaign; onClos
                     onClick={() =>
                       update(
                         [...items, { ...r, status: 'active', isDeleted: false, visible: true }],
-                        t(`أُضيف ${r.nameAr} في الموضع ${items.length + 1}`, `Added ${r.nameAr} at position ${items.length + 1}`),
+                        t(`أُضيف ${r.nameAr} في الموضع ${items.length + 1}`, `Added ${nameIn(locale, r)} at position ${items.length + 1}`),
                       )
                     }
-                    aria-label={t(`أضف ${r.nameAr}`, `Add ${r.nameAr}`)}
+                    aria-label={t(`أضف ${r.nameAr}`, `Add ${nameIn(locale, r)}`)}
                   >
                     <Icon name="plus" size={14} />
                     {t('أضف', 'Add')}
@@ -854,7 +857,7 @@ function ParticipantsPanel({ id, campaign, onClose }: { id: string; campaign: Ca
             <tbody>
               {list.items.map((p) => (
                 <tr key={p.coupon.id}>
-                  <td>{p.shop.nameAr}</td>
+                  <td>{nameIn(locale, p.shop)}</td>
                   <td data-label={t('الكوبون', 'Coupon')}>
                     <span className="num ac2-campaign-code">{p.coupon.code}</span>{' '}
                     {!p.coupon.isActive ? <span className="badge badge--pending">{t('موقوف', 'Deactivated')}</span> : null}

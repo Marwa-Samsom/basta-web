@@ -58,7 +58,11 @@ export function NotificationBell({ allHref = '/account/notifications' }: { allHr
         .then((d) => alive && setInbox(d))
         .catch(() => undefined);
     void load();
-    const timer = setInterval(() => void load(), 60_000);
+    // التبويب المخفي لا يسأل كل دقيقة (10 ديسمبر 2026) — كان كل تبويب منسيّ يسأل الخادم طوال اليوم.
+    // الرجوع إليه يسأل فوراً (useReturnTick)، فلا يفوت شيء
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -104,10 +108,12 @@ export function NotificationBell({ allHref = '/account/notifications' }: { allHr
               {n.link ? (
                 <Link href={n.link} onClick={() => setOpen(false)}>
                   <LtrCodes text={n.body} />
+                  {!n.readAt ? <span className="visually-hidden">{t(' — غير مقروء', ' — unread')}</span> : null}
                 </Link>
               ) : (
                 <span>
                   <LtrCodes text={n.body} />
+                  {!n.readAt ? <span className="visually-hidden">{t(' — غير مقروء', ' — unread')}</span> : null}
                 </span>
               )}
               <span className="bell__when">{when(n.createdAt, locale)}</span>

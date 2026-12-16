@@ -101,12 +101,25 @@ const DATE_OPTIONS: Readonly<Record<DateKind, Intl.DateTimeFormatOptions>> = {
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
-/** التاريخ بصيغته الموحّدة — `timeZone` لما يُقرأ يوماً بتوقيت ثابت (التقارير بـ UTC، الحملات بعمّان) */
-export function formatDate(locale: Locale, value: string | number | Date, kind: DateKind = 'date', timeZone?: string): string {
-  const key = `${locale}|${kind}|${timeZone ?? ''}`;
+/**
+ * توقيت المنصّة — نفسه في الخادم (apps/api: checkout.service و promotions/domain/popup.ts) — 10 ديسمبر 2026.
+ * الواجهة تُصيَّر في الخادم بـ TZ=UTC (Dockerfile): تاريخ بلا توقيت كان يُكتب بتوقيت UTC في الخادم
+ * ثم بتوقيت جهاز الزائر في المتصفّح — يوم مختلف قرب منتصف الليل وتحذير عدم تطابق الترطيب
+ * (تاريخ التقييم، «حتى» الحملة، «منذ» المتجر). الآن توقيت واحد للطرفين.
+ */
+export const PLATFORM_TIME_ZONE = 'Asia/Amman';
+
+/** التاريخ بصيغته الموحّدة — بتوقيت المنصّة افتراضياً؛ `timeZone` لما يُقرأ يوماً بتوقيت آخر (التقارير بـ UTC) */
+export function formatDate(
+  locale: Locale,
+  value: string | number | Date,
+  kind: DateKind = 'date',
+  timeZone: string = PLATFORM_TIME_ZONE,
+): string {
+  const key = `${locale}|${kind}|${timeZone}`;
   let fmt = formatters.get(key);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat(intlLocale(locale), { ...DATE_OPTIONS[kind], ...(timeZone ? { timeZone } : {}) });
+    fmt = new Intl.DateTimeFormat(intlLocale(locale), { ...DATE_OPTIONS[kind], timeZone });
     formatters.set(key, fmt);
   }
   const date = value instanceof Date ? value : new Date(value);
@@ -123,4 +136,80 @@ export function formatDate(locale: Locale, value: string | number | Date, kind: 
           : p.value,
     )
     .join('');
+}
+
+/**
+ * خانات التاريخ والوقت بتوقيت المنصّة — 10 ديسمبر 2026. العرض صار بتوقيت المنصّة (formatDate)، والخانات
+ * كانت تقرأ وتكتب بتوقيت جهاز المستخدم (`new Date('2026-12-10T18:00')`، `getHours()`): في غزة شتاءً
+ * (UTC+2) وعمّان (UTC+3) كان ما يُكتب «6:00 م» يُعرض «7:00 م». الآن الخانة والعرض توقيت واحد.
+ *
+ * قيمة الخانة كما في `<input type="datetime-local">` و DateField: `YYYY-MM-DDTHH:mm`، أو `YYYY-MM-DD`.
+ */
+const zonedParts = new Map<string, Intl.DateTimeFormat>();
+
+/** أجزاء اللحظة بساعة الحائط في `timeZone` */
+function wallClock(at: Date, timeZone: string): { y: number; m: number; d: number; h: number; min: number } {
+  let fmt = zonedParts.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    zonedParts.set(timeZone, fmt);
+  }
+  const p = Object.fromEntries(fmt.formatToParts(at).map((x) => [x.type, x.value]));
+  return { y: Number(p['year']), m: Number(p['month']), d: Number(p['day']), h: Number(p['hour']) % 24, min: Number(p['minute']) };
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const inputOf = (w: { y: number; m: number; d: number; h: number; min: number }, withTime: boolean) =>
+  `${w.y}-${pad2(w.m)}-${pad2(w.d)}${withTime ? `T${pad2(w.h)}:${pad2(w.min)}` : ''}`;
+const INPUT = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/;
+
+/** لحظة ISO ← قيمة خانة بتوقيت المنصّة («2026-12-10T18:00») — فارغة لقيمة فارغة أو غير صالحة */
+export function isoToZonedInput(iso: string | Date | null | undefined, withTime = true, timeZone: string = PLATFORM_TIME_ZONE): string {
+  if (!iso) return '';
+  const at = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  return inputOf(wallClock(at, timeZone), withTime);
+}
+
+/**
+ * قيمة خانة بتوقيت المنصّة ← لحظة ISO. فرق التوقيت يُقرأ عند اللحظة نفسها لا الآن، فيصحّ في الصيف
+ * والشتاء. `null` لقيمة غير صالحة.
+ */
+export function zonedInputToIso(value: string | null | undefined, timeZone: string = PLATFORM_TIME_ZONE): string | null {
+  const m = INPUT.exec(value ?? '');
+  if (!m) return null;
+  const wall = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0));
+  if (Number.isNaN(wall)) return null;
+  const offsetAt = (t: number) => {
+    const w = wallClock(new Date(t), timeZone);
+    return Date.UTC(w.y, w.m - 1, w.d, w.h, w.min) - Math.floor(t / 60_000) * 60_000;
+  };
+  // الفرق قبل يوم وبعد يوم يحيطان بأي تغيير توقيت: ما يعيد ساعة الحائط نفسها هو الصحيح؛ ساعة تتكرّر
+  // (رجوع التوقيت) تُقرأ بأولاهما، وساعة غير موجودة (القفزة) بفرق ما قبلها فتتقدّم بقدر القفزة
+  const DAY = 86_400_000;
+  const candidates = [wall - offsetAt(wall - DAY), wall - offsetAt(wall + DAY)];
+  const exact = candidates.filter((t) => offsetAt(t) === wall - t).sort((a, b) => a - b);
+  return new Date(exact[0] ?? candidates[0]!).toISOString();
+}
+
+/** الآن قيمةَ خانة بتوقيت المنصّة — `roundHour` يُسقط الدقائق («من الساعة الحالية») */
+export function nowZonedInput(opts: { withTime?: boolean; roundHour?: boolean; timeZone?: string } = {}): string {
+  const w = wallClock(new Date(), opts.timeZone ?? PLATFORM_TIME_ZONE);
+  return inputOf(opts.roundHour ? { ...w, min: 0 } : w, opts.withTime ?? true);
+}
+
+/** قيمة خانة بعد `days` يوماً بساعة الحائط نفسها — «حتى» بعد أسبوع من «من» */
+export function shiftZonedInput(value: string, days: number): string {
+  const m = INPUT.exec(value);
+  if (!m) return '';
+  const t = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days, Number(m[4] ?? 0), Number(m[5] ?? 0)));
+  return inputOf({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), h: t.getUTCHours(), min: t.getUTCMinutes() }, m[4] !== undefined);
 }

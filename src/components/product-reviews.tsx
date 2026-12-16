@@ -48,7 +48,13 @@ export function ProductReviews({ productId, initial }: { productId: string; init
   const [batches, setBatches] = useState<ProductReview[][]>([initial.items]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
-  const items = batches.flat();
+  /**
+   * بلا مكرّر (10 ديسمبر 2026): الصفحات بأرقامها والأحدث أولاً، فمراجعة جديدة بعد فتح الصفحة تزحزح
+   * القائمة فيعود آخر الصفحة السابقة أولَ التالية — مرتين بالمفتاح نفسه. الخادم لا يقرأ بمؤشّر
+   * (before=)، فيُسقط المكرّر بمعرّفه.
+   */
+  const seen = new Set<string>();
+  const items = batches.flat().filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
   const { count, average, distribution } = initial;
 
   async function more() {
@@ -110,11 +116,21 @@ export function ProductReviews({ productId, initial }: { productId: string; init
                 <li key={r.id} className="sd-review">
                   <div className="sd-review__head">
                     <Stars value={r.rating} />
-                    {r.title ? <strong className="sd-review__title">{r.title}</strong> : null}
+                    {r.title ? (
+                      <strong className="sd-review__title" data-ugc>
+                        {r.title}
+                      </strong>
+                    ) : null}
                   </div>
-                  {r.body ? <p className="sd-review__body">{r.body}</p> : null}
+                  {r.body ? (
+                    <p className="sd-review__body" data-ugc>
+                      {r.body}
+                    </p>
+                  ) : null}
                   <p className="sd-review__meta">
-                    <span className="sd-review__author">{r.author}</span>
+                    <span className="sd-review__author" data-ugc>
+                      {r.author}
+                    </span>
                     <time dateTime={r.createdAt}>{dateOf(r.createdAt, locale)}</time>
                     {r.variant ? <span>{r.variant}</span> : null}
                     {r.verified ? (
@@ -131,7 +147,7 @@ export function ProductReviews({ productId, initial }: { productId: string; init
               list={{
                 items,
                 total: count,
-                hasMore: items.length < count,
+                hasMore: items.length < count && batches.at(-1)?.length !== 0,
                 loadingMore,
                 moreError,
                 more: () => void more(),

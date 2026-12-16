@@ -7,7 +7,7 @@ import { can, useMe } from '@/components/admin-context';
 import { Icon } from '@/components/icons';
 import { api, apiBlob } from '@/lib/api';
 import { useLocale, useT } from '@/components/locale';
-import { localized, nameIn } from '@/lib/i18n';
+import { localized, nameIn, textIn } from '@/lib/i18n';
 import { TONE, useAction, useAdminData, VENDOR_STATUS, VENDOR_STATUS_EN } from '@/lib/admin';
 import { when } from '@/lib/orders';
 
@@ -38,6 +38,10 @@ interface Vendor {
   descriptionAr: string | null;
   shippingPolicyAr: string | null;
   returnPolicyAr: string | null;
+  /** يعيدها الخادم مع الملف — تُعرض حين يكون الموقع بالإنجليزية (9 ديسمبر 2026) */
+  descriptionEn: string | null;
+  shippingPolicyEn: string | null;
+  returnPolicyEn: string | null;
   documents: Doc[];
 }
 
@@ -68,13 +72,32 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
 
   if (!v) return <Loading error={error} forbidden={forbidden} onRetry={reload} />;
 
+  /**
+   * الوثيقة في تبويب جديد (10 ديسمبر 2026): window.open بعد await يحجبه المتصفّح — لم يعد ضمن الكبسة —
+   * فلا يفتح شيء ولا تُقال كلمة. الآن يُفتح التبويب فوراً مع الكبسة ثم يُوجَّه إلى الوثيقة حين تصل،
+   * وإن حُجب تُنزَّل الوثيقة. ورابط الـ blob يُحرَّر بعد دقيقة بدل أن يبقى في الذاكرة ما بقيت الصفحة.
+   */
   const open = async (d: Doc) => {
     const docIdValue = docId(d);
     if (!docIdValue) return;
-    await act.run(async () => {
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    const ok = await act.run(async () => {
       const blob = await apiBlob(`/admin/vendors/${id}/documents/${docIdValue}`);
-      window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+      const url = URL.createObjectURL(blob);
+      if (tab && !tab.closed) {
+        tab.location.href = url;
+      } else {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = d.originalName ?? docIdValue;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     });
+    if (!ok) tab?.close();
   };
 
   const decide = (d: Doc, accept: boolean, reason?: string) =>
@@ -117,8 +140,9 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
           </div>
         </div>
         <div className="ao-profile__actions">
-          {/* صفحة المتجر كما يراها المشتري — كان المراجع يكتب رابطها بيده (ADM-038). المحظور صفحته 404 فلا رابط له */}
-          {v.status !== 'banned' ? (
+          {/* صفحة المتجر كما يراها المشتري — كان المراجع يكتب رابطها بيده (ADM-038). لها صفحة المعتمد والمعلَّق
+              وحدهما (10 ديسمبر 2026): ما لم يُعتمد بعد والمحظور صفحتهما 404 فلا رابط لهما (12 ديسمبر 2026) */}
+          {v.status === 'approved' || v.status === 'suspended' ? (
             <a className="btn btn--secondary" href={`/s/${encodeURIComponent(v.slug)}`} target="_blank" rel="noopener noreferrer">
               <Icon name="eye" size={16} />
               {t('عاين صفحة المتجر', 'Preview shop page')}
@@ -249,7 +273,9 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
             <dl className="ao-kv">
               <div>
                 <dt>{t('الاسم التجاري', 'Trade name')}</dt>
-                <dd>{v.nameAr}</dd>
+                <dd lang="ar" dir="rtl">
+                  {v.nameAr}
+                </dd>
               </div>
               <div>
                 <dt>{t('الاسم بالإنجليزية', 'English name')}</dt>
@@ -276,15 +302,15 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
           <BankAccounts vendorId={id} />
           <section className="card ao-infogrid__wide">
             <h2 className="ao-card-title">{t('السياسات', 'Policies')}</h2>
-            <p className="ao-prose">{v.descriptionAr ?? '—'}</p>
+            <p className="ao-prose">{textIn(locale, v.descriptionAr, v.descriptionEn) ?? '—'}</p>
             <dl className="ao-kv">
               <div>
                 <dt>{t('الشحن', 'Shipping')}</dt>
-                <dd className="ao-prose">{v.shippingPolicyAr ?? '—'}</dd>
+                <dd className="ao-prose">{textIn(locale, v.shippingPolicyAr, v.shippingPolicyEn) ?? '—'}</dd>
               </div>
               <div>
                 <dt>{t('الإرجاع', 'Returns')}</dt>
-                <dd className="ao-prose">{v.returnPolicyAr ?? '—'}</dd>
+                <dd className="ao-prose">{textIn(locale, v.returnPolicyAr, v.returnPolicyEn) ?? '—'}</dd>
               </div>
             </dl>
           </section>
@@ -329,14 +355,14 @@ function BankAccounts({ vendorId }: { vendorId: string }) {
             <div>
               <dt>{t('البنك', 'Bank')}</dt>
               <dd>
-                {b.bankName}{' '}
+                <span data-ugc>{b.bankName}</span>{' '}
                 {b.isDefault ? <span className="badge badge--brand">{t('الافتراضي', 'Default')}</span> : null}{' '}
                 <span className={`badge ${b.verified ? 'badge--success' : 'badge--warning'}`}>{b.verified ? t('موثّق', 'Verified') : t('قيد التوثيق', 'Pending verification')}</span>
               </dd>
             </div>
             <div>
               <dt>{t('صاحب الحساب', 'Account holder')}</dt>
-              <dd>{b.holderName}</dd>
+              <dd data-ugc>{b.holderName}</dd>
             </div>
             <div>
               <dt>{t('الآيبان', 'IBAN')}</dt>

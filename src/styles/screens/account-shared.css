@@ -409,3 +409,14 @@
 }
 /* رابط ثانوي بعرض نصّه — «أضعت هاتفك؟ استعمل رمز استعادة» */
 .ac-fit { justify-self: start; inline-size: fit-content; }
+
+/* مسح الجوال (9 ديسمبر 2026): «إظهار الحروف» داخل خانة كلمة المرور 34، و«ليس الآن» في التحقق بخطوتين 26 */
+@media (pointer: coarse), (max-width: 640px) {
+  .ac-pw__toggle { inline-size: 40px; block-size: 40px; }
+  a.ac-help { display: inline-flex; align-items: center; min-block-size: 40px; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  /* ✕ مسح الخانة 28 شكلاً ومساحة لمسه 40، وأزرار نسخ المرجع 34 */
+  .ac-clear::after { content: ''; position: absolute; inset: -6px; }
+  .ac-ref .icon-btn { inline-size: 40px; block-size: 40px; }
+}

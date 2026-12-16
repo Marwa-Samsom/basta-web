@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { AdminHeader, Feedback, FieldError, Loading, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { useConfirm } from '@/components/confirm';
 import { pct, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { counted, type Counted } from '@/lib/arabic-count';
 import { money, when } from '@/lib/orders';
@@ -27,6 +28,19 @@ interface RateRow {
   current: boolean;
 }
 
+/**
+ * علامة العملة بلغة الموقع: العربية كما في جدول العملات («ر.س»)، والإنجليزية كما تكتبها المبالغ في الموقع
+ * كله («SAR 10.00»، «$10.00») — كانت العلامة العربية وحدها في الجدول الإنجليزي (9 ديسمبر 2026)
+ */
+function symbolIn(locale: 'ar' | 'en', c: { code: string; symbol: string }): string {
+  if (locale !== 'en') return c.symbol;
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: c.code }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? c.code;
+  } catch {
+    return c.code;
+  }
+}
+
 const ROWS: Counted = { one: 'سطر واحد', two: 'سطران', plural: '# أسطر', accusative: '# سطراً', genitive: '# سطر' };
 
 /**
@@ -39,6 +53,7 @@ export default function AdminCurrenciesPage() {
   const { data, error, forbidden, reload } = useAdminData<Data>('/admin/currencies');
   // السجلّ بصفحات من الخادم — كانت الصفحة تقصّه على أحدث 50 بلا «المزيد» ولا عدّ (ACFG-016، 2 نوفمبر 2026)
   const history = useAdminList<RateRow>('/admin/fx-rates', (h) => h.id);
+  const ask = useConfirm();
   const act = useAction();
   const [quote, setQuote] = useState('');
   const [rate, setRate] = useState('');
@@ -101,7 +116,7 @@ export default function AdminCurrenciesPage() {
                     {nameOf(c)} {c.isBase ? <span className="badge badge--info">{t('المحاسبة', 'Accounting')}</span> : null}
                   </td>
                   <td className="ac2-symbol" data-label={t('العلامة', 'Symbol')}>
-                    {c.symbol}
+                    {symbolIn(locale, c)}
                   </td>
                   <td className="num ac2-dec" data-three={c.minorUnitDigits === 3} data-label={t('الخانات', 'Decimals')}>
                     {c.minorUnitDigits}
@@ -158,7 +173,7 @@ export default function AdminCurrenciesPage() {
                       <td className="num ac2-rate" data-label={t('السعر', 'Rate')}>
                         {h.rate}
                       </td>
-                      <td className="ac2-muted-cell" data-label={t('المصدر', 'Source')}>
+                      <td className="ac2-muted-cell" data-label={t('المصدر', 'Source')} data-ugc>
                         {h.source}
                       </td>
                       <td className="end" data-label={t('السريان', 'Effective')}>
@@ -217,7 +232,34 @@ export default function AdminCurrenciesPage() {
             disabled={act.busy || !quote || !rateOk || source.trim().length < 2}
             onClick={() =>
               void act.run(async () => {
-                await sendForm(fe, ['quote', 'rate', 'source'], t('تعذّر إضافة السعر.', "Couldn't add the rate."), () => api('/admin/fx-rates', { method: 'POST', body: { quote, rate, source } }));
+                const fallback = t('تعذّر إضافة السعر.', "Couldn't add the rate.");
+                /**
+                 * سعر يبعد عن الساري أكثر من 20% يردّه الخادم بـ needsConfirm (10 ديسمبر 2026): خانة زائدة كانت
+                 * تسعّر كل الطلبات الجديدة بعشرة أضعاف. يُسأل المدير برسالة الخادم ثم يُعاد الإرسال بالتأكيد.
+                 */
+                const post = (confirm: boolean) =>
+                  sendForm(fe, ['quote', 'rate', 'source'], fallback, () =>
+                    api('/admin/fx-rates', { method: 'POST', body: { quote, rate, source, ...(confirm ? { confirm: true } : {}) } }).catch(async (err: unknown) => {
+                      if (confirm || !(err instanceof ApiError) || !err.details?.['needsConfirm']) throw err;
+                      return 'ask' as const;
+                    }),
+                  );
+                if ((await post(false)) === 'ask') {
+                  const sure = await ask({
+                    title: t('السعر بعيد عن الساري — تحفظه؟', 'This rate is far from the current one — save it?'),
+                    body: (
+                      <p>
+                        {t('الساري', 'Current')} <bdi className="num">{quote}</bdi>: <bdi className="num">{data.currencies.find((c) => c.code === quote)?.currentRate ?? '—'}</bdi> ← <bdi className="num">{rate}</bdi>.{' '}
+                        {t('يسري فوراً على كل طلب جديد. تأكّد من الخانات قبل الحفظ.', 'It applies to every new order immediately. Check the digits before saving.')}
+                      </p>
+                    ),
+                    confirmLabel: t('احفظ هذا السعر', 'Save this rate'),
+                    danger: true,
+                  });
+                  // التراجع لا يرسم شريط خطأ
+                  if (!sure) throw new Error('');
+                  await post(true);
+                }
                 setRate('');
                 reload();
                 history.reload();

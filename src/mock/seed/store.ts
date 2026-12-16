@@ -136,7 +136,7 @@ export interface StoreRefund {
   /** بعملة الطلب */
   amountMinor: number;
   reason: string;
-  status: 'pending' | 'succeeded' | 'awaiting_transfer';
+  status: 'pending' | 'succeeded';
   createdAt: string;
 }
 
@@ -210,8 +210,6 @@ export interface StoreSlice {
   storeRefunds: StoreRefund[];
   /** بند الطلب ← معرّف مراجعته */
   storeReviewLinks: Record<string, string>;
-  /** رقم الطلب ← ما يخصّ دفعه بالتحويل */
-  storeTransfers: Record<string, { reference: string; expiresAt: string; canceled: boolean }>;
   storeBanners: StoreBanner[];
   storeCampaigns: StoreCampaign[];
   storePopups: StorePopup[];
@@ -231,7 +229,7 @@ function notifications(): StoreNotification[] {
   type N = [StoreNotification['audience'], string, string, string, string | null, number, boolean];
   const rows: N[] = [
     // المشتري
-    ['buyer', 'order_awaiting_transfer', 'طلبك BST-2026-001048 محجوز لك 48 ساعة — حوّل المبلغ واكتب رقم الطلب في الملاحظة.', 'Your order BST-2026-001048 is reserved for 48 hours — transfer the amount and write the order number in the note.', '/account/orders/BST-2026-001048', 0.05, false],
+    ['buyer', 'order_placed', 'تأكّد طلبك BST-2026-001048 — نبلغك عند كل خطوة.', 'Your order BST-2026-001048 is confirmed — we’ll update you at every step.', '/account/orders/BST-2026-001048', 0.05, false],
     ['buyer', 'message_to_customer', 'ردّ «بيت الفخار» على سؤالك عن طبق خليلي أزرق.', 'Pottery House replied to your question about the Hebron Blue Plate.', '/account/messages', 0.2, false],
     ['buyer', 'order_shipped', 'شُحن طلبك من «ركن الكتب» — رقم التتبّع AWB1046177.', 'Your order from Book Corner has shipped — tracking number AWB1046177.', '/account/orders/BST-2026-001046', 1.2, false],
     ['buyer', 'dispute_message', 'كتب «ركن الكتب» رسالة جديدة في نزاعك على الطلب BST-2026-001046.', 'Book Corner wrote a new message in your dispute on order BST-2026-001046.', '/account/disputes', 1.5, true],
@@ -250,13 +248,11 @@ function notifications(): StoreNotification[] {
     ['vendor', 'payout_paid', 'نُفّذ تحويل رصيدك 412.500 د.أ إلى حسابك البنكي.', 'Your payout of 412.500 JOD was sent to your bank account.', '/vendor/wallet', 6, true],
     ['vendor', 'vendor_dispute_opened', 'نزاع جديد على الطلب BST-2026-001034: لم يصل الطلب.', 'New dispute on order BST-2026-001034: order not received.', '/vendor/disputes', 9, true],
     // الإدارة
-    ['admin', 'admin_transfer_awaiting', 'تحويل مشترٍ للطلب BST-2026-001048 ينتظر التأكيد.', 'A buyer transfer for order BST-2026-001048 is awaiting confirmation.', '/admin/transfers', 0.05, false],
     ['admin', 'admin_vendor_submitted', 'متجر «حلويات نور» ينتظر المراجعة.', 'The shop “Nour Sweets” is awaiting review.', '/admin/vendors', 0.6, false],
     ['admin', 'admin_payout_requested', 'طلب سحب من «زيتون وزعتر» بقيمة 820.000 د.أ.', 'Payout request from Olive & Thyme for 820.000 JOD.', '/admin/payouts', 1.1, false],
     ['admin', 'admin_dispute_escalated', 'نزاع مصعَّد على الطلب BST-2026-001039 ينتظر الحسم.', 'An escalated dispute on order BST-2026-001039 awaits a decision.', '/admin/disputes', 2.5, true],
     ['admin', 'admin_acceptance_due', 'الطلب BST-2026-001044 قارب مهلة القبول.', 'Order BST-2026-001044 is near its acceptance deadline.', '/admin/orders', 3, true],
     ['admin', 'admin_bank_account_added', 'حساب بنكي جديد لـ«ورق وحبر» ينتظر التوثيق.', 'A new bank account for Paper & Ink awaits verification.', '/admin/vendors', 4, true],
-    ['admin', 'admin_refund_awaiting_transfer', 'ردّ 6.000 د.أ للطلب BST-2026-001037 ينتظر التحويل اليدوي.', 'A 6.000 JOD refund for order BST-2026-001037 awaits manual transfer.', '/admin/returns', 20, true],
   ];
   return rows.map(([audience, code, bodyAr, bodyEn, link, days, read], i) => ({
     id: uid(13, i + 1),
@@ -354,13 +350,13 @@ function pages(): StorePage[] {
       'الأسئلة الشائعة',
       'FAQ',
       [
-        'كيف أدفع؟ بالتحويل البنكي أو عبر كليك. بعد تأكيد الطلب نحجز لك القطع 48 ساعة ونعرض لك بيانات الحساب.',
+        'كيف أدفع؟ بالبطاقة عند إتمام الطلب، دفعة واحدة لكل المتاجر في سلّتك.',
         'لماذا يصلني طلبي في أكثر من شحنة؟ لأن كل متجر يشحن من مكانه. تتابع كل شحنة وحدها من «طلباتي».',
         'هل أستطيع إلغاء طلبي؟ نعم، ما دام المتجر لم يشحنه بعد. يُردّ المبلغ إلى وسيلة دفعك.',
         'كيف أتواصل مع البائع؟ من زرّ «اسأل المتجر» في صفحة المنتج أو من تفاصيل طلبك.',
       ],
       [
-        'How do I pay? By bank transfer or CliQ. Once you confirm the order we reserve the items for 48 hours and show you the account details.',
+        'How do I pay? By card at checkout — one payment for all the shops in your cart.',
         'Why does my order arrive in more than one shipment? Each shop ships from its own location. You can follow each shipment separately from “My orders”.',
         'Can I cancel my order? Yes, as long as the shop hasn’t shipped it yet. The amount goes back to your payment method.',
         'How do I contact the seller? Use “Ask the shop” on the product page or from your order details.',
@@ -570,9 +566,6 @@ export function seedStore(): StoreSlice {
       { id: uid(21, 1), subOrderId: SUB(1037, 0), amountMinor: 18000, reason: 'إلغاء قبل الشحن', status: 'succeeded', createdAt: daysAgo(20.5) },
     ],
     storeReviewLinks: { [ITEM(1040, 0, 0)]: uid(11, 1) },
-    storeTransfers: {
-      'BST-2026-001048': { reference: 'BST-2026-001048', expiresAt: inHours(44), canceled: false },
-    },
     storeBanners: [
       ...hero.map((b, i) => ({
         id: uid(18, i + 1),
