@@ -2,53 +2,29 @@
 
 import Link from 'next/link';
 import { use, useEffect, useState, useSyncExternalStore } from 'react';
-import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { plainAmount, TransferInstructions, type TransferInstructionsView } from '@/components/transfer-instructions';
 import { Alert, Spinner } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { pick, type Bilingual, type Locale } from '@/lib/i18n';
+import { formatMoney } from '@/lib/money';
 import { orderKeyHeaders } from '@/lib/order-key';
 import { useReturnTick } from '@/lib/fresh';
 
 interface OrderResult {
   orderNumber: string;
-  outcome: 'paid' | 'failed' | 'requires_action' | 'awaiting_transfer' | 'pending';
+  outcome: 'paid' | 'failed' | 'requires_action' | 'pending';
   total: { minorUnits: string; currency: string };
   subOrderCount: number;
   failure?: { code: string; message: string };
-  transfer?: TransferInstructionsView;
   coupon?: { code: string; discount: { minorUnits: string; currency: string } };
 }
 
-/** طلب تحويل أُغلق قبل أن يُدفع — لا «جرّب بطاقة أخرى» لمن لم يستعمل بطاقة */
-const TRANSFER_FAILURES: Record<string, { title: Bilingual; text: Bilingual }> = {
-  transfer_expired: {
-    title: { ar: 'أُلغي الطلب — لم يصل التحويل', en: "Order canceled — the transfer didn't arrive" },
-    text: {
-      ar: 'لم يصلنا تحويلك خلال المهلة، فأُلغي الطلب وعادت القطع للمتاجر. إن كنت حوّلت فعلاً فراسلنا بمرجع التحويل لنردّه لك، أو اطلب من جديد.',
-      en: "Your transfer didn't reach us within the time limit, so the order was canceled and the items went back to the shops. If you did transfer, message us with the transfer reference so we can return it to you, or order again.",
-    },
-  },
-  canceled_by_customer: {
-    title: { ar: 'ألغيت الطلب', en: 'You canceled the order' },
-    text: {
-      ar: 'ألغيت الطلب قبل التحويل، فلم نأخذ شيئاً وعادت القطع للمتاجر.',
-      en: 'You canceled the order before transferring, so we took nothing and the items went back to the shops.',
-    },
-  },
-};
+// أُلغي الدفع بالتحويل وكليك (قرار صاحبة المشروع 10 ديسمبر 2026): لا «بانتظار التحويل» ولا «أُلغي — لم يصل التحويل»؛ الطلب يُدفع بالبطاقة وحدها
 
-const format = (minor: string, currency: string, locale: Locale): string => {
-  const digits = ['JOD', 'KWD', 'BHD', 'OMR'].includes(currency) ? 3 : 2;
-  return new Intl.NumberFormat(locale === 'en' ? 'en-GB' : 'ar-JO-u-nu-latn', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(Number(minor) / 10 ** digits);
-};
+// خانات العملة من جدولها الواحد (lib/money) لا قائمة هنا — كانت تنسى TND فتعرض 3 خانات بخانتين (10 ديسمبر 2026)
+const format = (minor: string, currency: string, locale: Locale): string =>
+  formatMoney(BigInt(minor), currency, locale === 'en' ? 'en-GB' : 'ar-JO');
 
 /** تمييز العدد بالعربية يتغيّر بالعدد نفسه: «2 متاجر» خطأ، والصواب «متجرين» */
 function stores(n: number, locale: Locale): string {
@@ -88,14 +64,11 @@ const SLOW_MS = 15_000;
  */
 export default function OrderResultPage({ params }: { params: Promise<{ number: string }> }) {
   const { number } = use(params);
-  const ask = useConfirm();
   const t = useT();
   const locale = useLocale();
   const [order, setOrder] = useState<OrderResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [canceling, setCanceling] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
   /** مضت الدقيقة الأولى ولم يُحسم الدفع — يُقال للمشتري ما يحدث */
   const [late, setLate] = useState(false);
   const signedIn = useSyncExternalStore(
@@ -202,84 +175,6 @@ export default function OrderResultPage({ params }: { params: Promise<{ number: 
             {t('تابع التسوّق', 'Continue shopping')}
           </Link>
         </div>
-      </div>
-    );
-  }
-
-  if (order.outcome === 'awaiting_transfer' && order.transfer) {
-    const cancel = async () => {
-      const sure = await ask({
-        title: t('تلغي الطلب؟', 'Cancel the order?'),
-        body: t('تعود القطع للمتاجر ولا يُؤخذ منك شيء.', 'The items go back to the shops and nothing is taken from you.'),
-        confirmLabel: t('ألغِ الطلب', 'Cancel order'),
-        danger: true,
-      });
-      if (!sure) return;
-      setCanceling(true);
-      setActionError(null);
-      try {
-        setOrder(await api<OrderResult>(`/checkout/orders/${encodeURIComponent(order.orderNumber)}/cancel`, { method: 'POST' }));
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : t('تعذّر إلغاء الطلب.', "Couldn't cancel the order."));
-      } finally {
-        setCanceling(false);
-      }
-    };
-    return (
-      <div className="sp-page sp-page--mid">
-        <section className="sp-hero sp-hero--warning">
-          <span className="sp-hero__icon" aria-hidden>
-            <Icon name="clock" size={28} />
-          </span>
-          <h1 className="sp-hero__title">{t('حجزنا طلبك — بقي التحويل', "We've reserved your order — the transfer is next")}</h1>
-          <p className="sp-hero__text">
-            {t(
-              'لم نأخذ منك شيئاً بعد. حوّل المبلغ كما هو أدناه، وحين يصلنا نؤكّده ونرسل طلبك إلى المتاجر.',
-              "We haven't taken anything from you yet. Transfer the exact amount below, and once it reaches us we'll confirm it and send your order to the shops.",
-            )}
-          </p>
-          {orderNo}
-        </section>
-        {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
-        <TransferInstructions
-          transfer={order.transfer}
-          amount={total}
-          amountMinor={plainAmount(order.total.minorUnits, order.total.currency)}
-        />
-        <div className="sp-links">
-          {signedIn ? (
-            <Link className="btn btn--primary" href={`/account/orders/${encodeURIComponent(order.orderNumber)}`}>
-              <Icon name="package" size={16} />
-              {t('طلباتي', 'My orders')}
-            </Link>
-          ) : null}
-          <button type="button" className="btn btn--ghost" disabled={canceling} onClick={() => void cancel()}>
-            {canceling ? t('جارٍ الإلغاء…', 'Canceling…') : t('ألغِ الطلب', 'Cancel order')}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const transferFailure = order.outcome === 'failed' ? TRANSFER_FAILURES[order.failure?.code ?? ''] : undefined;
-  if (transferFailure) {
-    return (
-      <div className="sp-page sp-page--narrow">
-        <section className="sp-hero sp-hero--danger">
-          <span className="sp-hero__icon" aria-hidden>
-            <Icon name="alert" size={28} />
-          </span>
-          <h1 className="sp-hero__title">{pick(locale, transferFailure.title)}</h1>
-          <p className="sp-hero__text" role="alert">
-            {pick(locale, transferFailure.text)}
-          </p>
-          {orderNo}
-          <div className="sp-hero__actions">
-            <Link className="btn btn--primary" href="/">
-              {t('تابع التسوّق', 'Continue shopping')}
-            </Link>
-          </div>
-        </section>
       </div>
     );
   }

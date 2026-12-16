@@ -10,7 +10,7 @@ import { useLocale, useT } from '@/components/locale';
 import { ClearableInput, EmptyState } from '@/components/ui';
 import { api } from '@/lib/api';
 import { media, useAction, useAdminList } from '@/lib/admin';
-import { textIn } from '@/lib/i18n';
+import { isoToZonedInput, nameIn, textIn, zonedInputToIso } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useFieldErrors } from '@/lib/field-errors';
 
@@ -42,7 +42,7 @@ interface PopupRow {
   views: number;
   clicks: number;
   createdAt: string;
-  shop: { id: string; nameAr: string; slug: string; status: string } | null;
+  shop: { id: string; nameAr: string; nameEn?: string | null; slug: string; status: string } | null;
   /** إعلان رمز خصم عمولة («أعلن عنه للمتاجر» في «العمولة») — يتوقف بإيقاف الرمز أو استنفاده */
   commissionCode?: { id: string; code: string } | null;
 }
@@ -70,13 +70,8 @@ const QUICK_LINKS = [
 
 const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaLabel: '', ctaPath: '', audience: 'approved' as 'approved' | 'approved_review', startsAt: '', endsAt: '' };
 
-/** قيمة حقل datetime-local بتوقيت المتصفّح من لحظة ISO */
-const toLocalInput = (iso: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+/** قيمة خانة الوقت من لحظة ISO — بتوقيت المنصّة لا المتصفّح، كالعرض (10 ديسمبر 2026) */
+const toLocalInput = (iso: string | null) => isoToZonedInput(iso);
 
 /**
  * «الإعلانات» — 21 نوفمبر 2026. إعلان الإدارة يظهر نافذةً في لوحة كل متجر من جمهوره، مرة لكل
@@ -145,8 +140,9 @@ export default function AdminAnnouncementsPage() {
       ctaLabel: v.ctaLabel.trim() || null,
       ctaPath: v.ctaPath.trim() || null,
       audience: v.audience,
-      startsAt: new Date(v.startsAt).toISOString(),
-      endsAt: new Date(v.endsAt).toISOString(),
+      // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+      startsAt: zonedInputToIso(v.startsAt),
+      endsAt: zonedInputToIso(v.endsAt),
     };
     void act.run(async () => {
       await sendForm(fe, FORM_KEYS, t('تعذّر حفظ الإعلان.', "Couldn't save the announcement."), () =>
@@ -165,7 +161,7 @@ export default function AdminAnnouncementsPage() {
 
   const stop = async (p: PopupRow) => {
     const sure = await ask({
-      title: p.kind === 'store_visitor' ? t(`توقف نافذة ${p.shop?.nameAr ?? ''}؟`, `Stop ${p.shop?.nameAr ?? ''}’s popup?`) : t(`توقف «${p.titleAr}»؟`, `Stop “${p.titleEn || p.titleAr}”?`),
+      title: p.kind === 'store_visitor' ? t(`توقف نافذة ${p.shop?.nameAr ?? ''}؟`, `Stop ${p.shop ? nameIn('en', p.shop) : ''}’s popup?`) : t(`توقف «${p.titleAr}»؟`, `Stop “${p.titleEn || p.titleAr}”?`),
       body:
         p.kind === 'store_visitor'
           ? t('تختفي عن زوّار المتجر فوراً، ولا يعيدها المتجر — ينشئ غيرها إن شاء.', 'It disappears from the shop’s visitors at once, and the shop can’t bring it back — it can create another.')
@@ -441,11 +437,18 @@ export default function AdminAnnouncementsPage() {
                             </span>
                           </span>
                         ) : null}
-                        <span className="ac2-cell__sub">{p.ctaLabel ? `${p.ctaLabel}${p.ctaPath ? ` ${t('←', '→')} ${p.ctaPath}` : ''}` : t('بلا زرّ', 'No button')}</span>
+                        <span className="ac2-cell__sub">{p.ctaLabel ? (
+                            <>
+                              <span data-ugc>{p.ctaLabel}</span>
+                              {p.ctaPath ? ` ${t('←', '→')} ${p.ctaPath}` : ''}
+                            </>
+                          ) : (
+                            t('بلا زرّ', 'No button')
+                          )}</span>
                       </span>
                     </td>
                     {kind === 'store_visitor' ? (
-                      <td data-label={t('المتجر', 'Shop')}>{p.shop?.nameAr ?? '—'}</td>
+                      <td data-label={t('المتجر', 'Shop')}>{p.shop ? nameIn(locale, p.shop) : '—'}</td>
                     ) : (
                       <td className="ac2-muted-cell" data-label={t('الجمهور', 'Audience')}>
                         {p.audience ? t(AUDIENCE[p.audience].label, AUDIENCE[p.audience].en) : '—'}

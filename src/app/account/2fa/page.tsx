@@ -45,6 +45,13 @@ export default function TwoFactorSetupPage() {
   /** تغيير الجهاز على تحقق مفعَّل: إثبات الجهاز الحالي قبل أي مفتاح جديد */
   const [rotating, setRotating] = useState(false);
   const [proof, setProof] = useState({ password: '', code: '' });
+  /**
+   * أول تفعيل بكلمة المرور الحالية (10 ديسمبر 2026): الخادم يرفض البدء بلاها لمن عنده كلمة مرور، كي لا تربط
+   * جلسة مسروقة تطبيق غيره بالحساب. الإداري الجديد (الرمز المحدود) يبدأ بلاها كما كان.
+   */
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [startPassword, setStartPassword] = useState('');
+  const startFe = useFieldErrors<'password'>();
   // خطأ كل خانة تحتها (1 ديسمبر 2026): إثبات الجهاز الحالي، ثم رمز الجهاز الجديد
   const proofFe = useFieldErrors<'password' | 'code'>();
   const tokenFe = useFieldErrors<'token'>();
@@ -74,6 +81,7 @@ export default function TwoFactorSetupPage() {
         if (!alive) return;
         setAdmin(session.roles().includes('admin'));
         if (e instanceof ApiError && e.status === 409) setAlreadyOn(true);
+        else if (e instanceof ApiError && e.status === 403 && e.details?.['field'] === 'password') setNeedsPassword(true);
         else setError(e.message);
       });
     return () => {
@@ -99,6 +107,23 @@ export default function TwoFactorSetupPage() {
       // كانت كلمة المرور الخاطئة تظهر تحت خانة الرمز فيُظنّ الرمز هو الخطأ
       setError(proofFe.fromApi(e, ['password', 'code'], t('تعذّر التحقّق من الجهاز الحالي.', "Couldn't verify your current device.")));
       proofFe.focusFirst();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const beginWithPassword = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await api<{ secret: string; uri: string }>('/auth/totp/setup', { method: 'POST', body: { password: startPassword } });
+      setStartPassword('');
+      startFe.reset();
+      setNeedsPassword(false);
+      setSetup(s);
+    } catch (e) {
+      setError(startFe.fromApi(e, ['password'], t('تعذّر بدء التفعيل.', "Couldn't start turning it on.")));
+      startFe.focusFirst();
     } finally {
       setBusy(false);
     }
@@ -157,6 +182,41 @@ export default function TwoFactorSetupPage() {
             </h2>
             <RecoveryCodes codes={codes} onDone={finish} doneLabel={t('تابع إلى تسجيل الدخول', 'Continue to sign in')} />
           </section>
+        ) : needsPassword ? (
+          <form
+            className="ac-auth__card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void beginWithPassword();
+            }}
+          >
+            <Alert tone="info" title={t('أكّد أنك صاحب الحساب', "Confirm it's your account")}>
+              {t(
+                'قبل ربط تطبيق المصادقة بحسابك أدخل كلمة مرورك الحالية — فلا تربطه جلسة مفتوحة نسيتها على جهاز آخر.',
+                'Before linking an authenticator app to your account, enter your current password — so a session you left open on another device can’t link one.',
+              )}
+            </Alert>
+            {error ? <Alert tone="danger">{error}</Alert> : null}
+            <TextInput
+              label={t('كلمة المرور', 'Password')}
+              type="password"
+              autoComplete="current-password"
+              dir="ltr"
+              required
+              value={startPassword}
+              error={startFe.of('password')}
+              onChange={(e) => {
+                startFe.clear('password');
+                setStartPassword(e.target.value);
+              }}
+            />
+            <button type="submit" className="btn btn--primary btn--block" disabled={busy || !startPassword}>
+              {t('تابع إلى تطبيق المصادقة', 'Continue to the authenticator app')}
+            </button>
+            <Link href={back} className="btn btn--secondary btn--block ac-auth__cta">
+              {back.startsWith('/vendor') ? t('عُد إلى الإعدادات', 'Back to settings') : t('عُد إلى حسابي', 'Back to my account')}
+            </Link>
+          </form>
         ) : alreadyOn ? (
           <form
             className="ac-auth__card"

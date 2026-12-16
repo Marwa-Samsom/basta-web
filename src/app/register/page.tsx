@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { api, session, type Tokens } from '@/lib/api';
+import { api, ApiError, session, type Tokens } from '@/lib/api';
 import { syncAccountCurrency } from '@/lib/currency';
 import { Icon } from '@/components/icons';
 import { useT } from '@/components/locale';
@@ -27,6 +27,12 @@ function RegisterForm() {
   const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /**
+   * الخادم يردّ الردّ نفسه للبريد الجديد والمسجّل (10 ديسمبر 2026) — كان 409 «تعذّر إنشاء الحساب» يكشف من
+   * له حساب. بعده يُجرَّب الدخول: ينجح للحساب الجديد (أو لصاحب حساب كتب كلمة مروره)، وإلا تظهر خطوة
+   * «تفقّد بريدك» العامة — صاحب الحساب القائم وصله تذكير به، ولا يعلق في النموذج.
+   */
+  const [checkEmail, setCheckEmail] = useState<string | null>(null);
   // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
   const fe = useFieldErrors<keyof typeof form>();
 
@@ -51,11 +57,21 @@ function RegisterForm() {
           ...(form.phone ? { phone: form.phone } : {}),
         },
       });
-      const login = await api<{ tokens: Tokens }>('/auth/login', {
-        method: 'POST',
-        auth: false,
-        body: { email: form.email, password: form.password },
-      });
+      let login: { tokens: Tokens };
+      try {
+        login = await api<{ tokens: Tokens }>('/auth/login', {
+          method: 'POST',
+          auth: false,
+          body: { email: form.email, password: form.password },
+        });
+      } catch (err) {
+        // لم يُنشأ حساب بهذه البيانات (البريد أو الجوال لحساب قائم): الخطوة العامة لا رسالة خطأ
+        if (err instanceof ApiError && (err.status === 401 || err.status === 429)) {
+          setCheckEmail(form.email.trim());
+          return;
+        }
+        throw err;
+      }
       session.write(login.tokens);
       await syncAccountCurrency();
       router.push(withNext('/verify', next ?? '/account'));
@@ -83,6 +99,32 @@ function RegisterForm() {
           </p>
         </header>
 
+        {checkEmail ? (
+          <section className="ac-auth__card" aria-live="polite">
+            <div className="alert alert--info ac-note">
+              <Icon name="msg" size={19} />
+              <span className="ac-note__text">
+                <span className="ac-note__title">{t('تفقّد بريدك', 'Check your email')}</span>
+                <span className="ac-note__body">
+                  {t('أرسلنا رسالة إلى', 'We sent a message to')} <bdi dir="ltr">{checkEmail}</bdi>.{' '}
+                  {t(
+                    'إن كان لك حساب بهذا البريد أو الجوال فالرسالة تذكّرك به: ادخل بكلمة مرورك، أو استعدها إن نسيتها.',
+                    'If you already have an account with this email or mobile number, the message reminds you of it: sign in with your password, or reset it if you forgot it.',
+                  )}
+                </span>
+              </span>
+            </div>
+            <Link href={withNext('/login', next)} className="btn btn--primary btn--block">
+              {t('ادخل', 'Sign in')}
+            </Link>
+            <Link href="/forgot" className="btn btn--secondary btn--block ac-auth__cta">
+              {t('نسيت كلمة المرور', 'Forgot password')}
+            </Link>
+            <button type="button" className="btn btn--ghost btn--block" onClick={() => setCheckEmail(null)}>
+              {t('عُد إلى النموذج', 'Back to the form')}
+            </button>
+          </section>
+        ) : (
         <form className="ac-auth__card" onSubmit={submit} noValidate>
           {error ? (
             <div className="alert alert--danger ac-note" role="alert">
@@ -138,6 +180,7 @@ function RegisterForm() {
             {busy ? t('جارٍ الإنشاء…', 'Creating…') : t('أنشئ الحساب', 'Create account')}
           </button>
         </form>
+        )}
 
         <p className="ac-auth__foot">
           <span>{t('لديك حساب بالفعل؟', 'Already have an account?')}</span>

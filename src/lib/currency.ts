@@ -2,6 +2,7 @@
 
 import { api, session } from './api';
 import { localStore } from './storage';
+import { confirmDiscard } from './unsaved';
 
 /**
  * عملة العرض — قرار صاحبة المشروع 18 أكتوبر 2026: المشتري يختار عملة واحدة من
@@ -36,8 +37,12 @@ function writeCookie(code: string): void {
  * يختار المشتري عملة: الكوكي، والسلة القائمة، وحسابه إن كان داخلاً — ثم تُعاد
  * الصفحة كاملة، فكل سعر فيها (خادماً وعميلاً) يُقرأ بالعملة الجديدة.
  */
-export async function chooseCurrency(code: string): Promise<void> {
-  if (!CODE.test(code)) return;
+export async function chooseCurrency(code: string, ask?: Parameters<typeof confirmDiscard>[0]): Promise<boolean> {
+  if (!CODE.test(code)) return false;
+  // نموذج فيه ما لم يُحفظ: سؤال قبل إعادة التحميل التي تمحوه — «تراجع» يُبقي العملة والنموذج (10 ديسمبر 2026)
+  if (ask && !(await confirmDiscard(ask, { ar: 'تغيير العملة', en: 'Changing the currency' }, document.documentElement.lang.startsWith('en')))) {
+    return false;
+  }
   writeCookie(code);
   const cart = localStore.get(CART_TOKEN_KEY);
   await Promise.allSettled([
@@ -45,6 +50,7 @@ export async function chooseCurrency(code: string): Promise<void> {
     session.read() ? api('/me/account/currency', { method: 'PUT', body: { currency: code } }) : null,
   ]);
   window.location.reload();
+  return true;
 }
 
 /**

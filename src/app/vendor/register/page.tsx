@@ -99,6 +99,7 @@ export default function VendorRegisterPage() {
   // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
   const fe = useFieldErrors<keyof typeof BLANK>();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const checkSeq = useRef(0);
   const [existing, setExisting] = useState<Onboarding | null>(null);
   const existingSlug = existing?.slug ?? null;
   // المسوّدة تُكتب بعد أن يُعرف إن كان للحساب متجر — قبلها كانت الكتابة الأولى تمحوها قبل استعادتها
@@ -127,8 +128,21 @@ export default function VendorRegisterPage() {
         setSlugTouched(true);
       })
       // 404 = لا متجر بعد: تسجيل جديد، بما كُتب قبل التحويل إلى الدخول إن وُجد
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!alive) return;
+        /**
+         * غير 404 (انقطاع، خطأ خادم) لا يعني «لا متجر» — 10 ديسمبر 2026: كان كل خطأ يفتح نموذج تسجيل
+         * جديد لحساب له متجر. الآن: شريط الخطأ، والمسوّدة لا تُستعاد ولا تُكتب فوقها
+         */
+        if (!(err instanceof ApiError && err.status === 404)) {
+          setError(
+            t(
+              `تعذّر التحقق من متجرك — أعد تحميل الصفحة بعد قليل. ${err instanceof Error ? err.message : ''}`,
+              `Couldn't check your shop — reload the page in a moment. ${err instanceof Error ? err.message : ''}`,
+            ).trim(),
+          );
+          return;
+        }
         draftReady.current = true;
         const draft = readDraft();
         if (draft) {
@@ -140,7 +154,7 @@ export default function VendorRegisterPage() {
       alive = false;
     };
     // الدخول من تبويب آخر يقلب signedIn فيُعاد الفحص — متجر قائم يُحوَّل كما لو دخل هنا
-  }, [router, signedIn]);
+  }, [router, signedIn, t]);
 
   useEffect(() => {
     if (!draftReady.current || existing) return;
@@ -157,8 +171,16 @@ export default function VendorRegisterPage() {
    */
   useEffect(() => {
     if (timer.current) clearTimeout(timer.current);
+    /**
+     * رقم هذا الفحص — ردّ فحص أقدم يصل بعد الأحدث يُهمل (10 ديسمبر 2026): كان «متاح» لرابط
+     * سابق يظهر تحت رابط مكتوب بعده، و«checking» يُطفأ قبل وصول ردّ الأحدث.
+     */
+    const seq = ++checkSeq.current;
+    const current = () => seq === checkSeq.current;
     timer.current = setTimeout(async () => {
       setSlugRefusal(null);
+      // فحص أقدم ما زال جارياً لا يُبقي «جارٍ الفحص» تحت رابط لا يُفحص
+      setChecking(false);
       if (candidate.trim().length < 2) {
         setCheck(null);
         return;
@@ -170,15 +192,15 @@ export default function VendorRegisterPage() {
       }
       setChecking(true);
       try {
-        setCheck(
-          await api<SlugCheck>(`/vendor/onboarding/slug-available?value=${encodeURIComponent(candidate)}`),
-        );
+        const answer = await api<SlugCheck>(`/vendor/onboarding/slug-available?value=${encodeURIComponent(candidate)}`);
+        if (current()) setCheck(answer);
       } catch (err) {
+        if (!current()) return;
         setCheck(null);
         // 400 = الرابط نفسه مرفوض: رسالة الخادم تحت الحقل، لا صمت يُرسل بعده رابط آخر
         if (err instanceof ApiError && err.status === 400) setSlugRefusal(err.message);
       } finally {
-        setChecking(false);
+        if (current()) setChecking(false);
       }
     }, 400);
     return () => {

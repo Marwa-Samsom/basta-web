@@ -5,15 +5,13 @@ import { DEMO_USER, type Order, type SubOrder, type SubStatus } from '../seed';
 import type { StoreAddress, StoreConversation, StoreDispute, StoreNotification } from '../seed/store';
 import { db, newId, nowIso, save } from '../store';
 import {
-  awaitingTransfer,
   orderByNumber,
   orderMoney,
   pushNotification,
   shipmentOf,
   subMoney,
   textMatches,
-  transferCanceled,
-  transferView,
+  paymentFailed,
 } from './storefront';
 
 /**
@@ -228,8 +226,7 @@ const CANCELED: SubStatus[] = ['rejected_by_vendor', 'canceled_by_customer', 'ca
 const DONE: SubStatus[] = ['completed', 'delivered', 'returned'];
 
 function parentStatus(o: Order): string {
-  if (awaitingTransfer(o)) return 'pending_payment';
-  if (transferCanceled(o)) return 'payment_failed';
+  if (paymentFailed(o)) return 'payment_failed';
   const st = o.subOrders.map((s) => s.status);
   if (st.every((s) => CANCELED.includes(s))) return st.every((s) => s === 'refunded') ? 'refunded' : 'canceled';
   if (st.every((s) => DONE.includes(s) || CANCELED.includes(s))) return st.some((s) => CANCELED.includes(s)) ? 'partially_completed' : 'completed';
@@ -259,18 +256,14 @@ const myOrders = () =>
 
 function orderRow(o: Order) {
   const status = parentStatus(o);
-  const t = db().storeTransfers[o.number];
   return {
     number: o.number,
     status,
     currency: o.currency,
     grandTotalMinorUnits: String(orderMoney(o).grand),
     placedAt: o.createdAt,
-    payment:
-      o.paymentStatus === 'awaiting_transfer'
-        ? { status: transferCanceled(o) ? 'failed' : 'awaiting_transfer', failureCode: transferCanceled(o) ? 'canceled_by_customer' : null, expiresAt: t?.expiresAt ?? null }
-        : { status: o.paymentStatus, failureCode: null, expiresAt: null },
-    stores: o.subOrders.map((s) => {
+    payment: { status: o.paymentStatus, failureCode: paymentFailed(o) ? 'card_declined' : null, expiresAt: null },
+    stores: (paymentFailed(o) ? [] : o.subOrders).map((s) => {
       const shop = shopById(s.vendorId)!;
       return {
         vendor: shop.nameAr,
@@ -313,7 +306,7 @@ function storeView(o: Order, s: SubOrder, lang: Lang) {
     number: subNumber(o, s),
     status: s.status,
     statusLabel: labelOf(s.status, lang),
-    actions: !awaitingTransfer(o) && (s.status === 'awaiting_vendor' || s.status === 'accepted') ? (['canceled_by_customer'] as SubStatus[]) : [],
+    actions: !paymentFailed(o) && (s.status === 'awaiting_vendor' || s.status === 'accepted') ? (['canceled_by_customer'] as SubStatus[]) : [],
     currency: o.currency,
     totalMinorUnits: String(money.total),
     chargeTotalMinorUnits: String(money.total),
@@ -378,7 +371,7 @@ function storeView(o: Order, s: SubOrder, lang: Lang) {
 
 function orderView(o: Order, lang: Lang) {
   const m = orderMoney(o);
-  const unsplit = o.paymentStatus === 'awaiting_transfer';
+  const unsplit = paymentFailed(o);
   const tax = Math.round(((m.items - m.discount) * 0.16) / 1.16);
   return {
     number: o.number,
@@ -392,7 +385,7 @@ function orderView(o: Order, lang: Lang) {
     couponCode: o.couponCode,
     taxTotalMinorUnits: String(Math.max(0, tax)),
     taxInclusive: true,
-    paymentStatus: transferCanceled(o) ? 'failed' : o.paymentStatus,
+    paymentStatus: o.paymentStatus,
     paymentMethod: o.paymentMethod,
     shippingAddress: {
       recipientName: o.address.fullName,
@@ -403,10 +396,7 @@ function orderView(o: Order, lang: Lang) {
       street: o.address.line1,
       building: o.address.line2,
     },
-    ...(awaitingTransfer(o) ? { transfer: transferView(o) } : {}),
-    ...(transferCanceled(o)
-      ? { paymentFailure: { code: 'canceled_by_customer', message: tr(lang, 'ألغيت الطلب قبل التحويل.', 'You canceled the order before transferring.') } }
-      : {}),
+    ...(paymentFailed(o) ? { paymentFailure: { code: 'card_declined', message: tr(lang, 'رفض البنك البطاقة.', 'The bank declined the card.') } } : {}),
     ...(unsplit
       ? {
           lines: o.subOrders.flatMap((s) => {

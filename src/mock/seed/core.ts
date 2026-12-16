@@ -165,8 +165,8 @@ export interface Order {
   createdAt: string;
   /** عملة الدفع */
   currency: string;
-  paymentMethod: 'bank_transfer' | 'cod';
-  paymentStatus: 'awaiting_transfer' | 'captured' | 'pending' | 'refunded' | 'partially_refunded';
+  paymentMethod: 'card' | 'cod';
+  paymentStatus: 'failed' | 'captured' | 'pending' | 'refunded' | 'partially_refunded';
   couponCode: string | null;
   discountMinor: number;
   address: Address;
@@ -308,21 +308,21 @@ function buildCustomers(): Customer[] {
 type OrderSpec = [number, number, number, Order['paymentMethod'], Order['paymentStatus'], [number, SubStatus, [number, number, number][]][]];
 
 const ORDER_SPECS: OrderSpec[] = [
-  [1048, 1, 0, 'bank_transfer', 'awaiting_transfer', [[1, 'awaiting_vendor', [[1, 0, 1], [2, 1, 2]]], [2, 'awaiting_vendor', [[8, 1, 1]]]]],
+  [1048, 1, 0, 'card', 'captured', [[1, 'awaiting_vendor', [[1, 0, 1], [2, 1, 2]]], [2, 'awaiting_vendor', [[8, 1, 1]]]]],
   [1047, 2, 1, 'cod', 'pending', [[1, 'accepted', [[3, 1, 1]]]]],
-  [1046, 1, 2, 'bank_transfer', 'captured', [[1, 'preparing', [[4, 0, 1]]], [4, 'shipped', [[21, 0, 2]]]]],
-  [1045, 3, 3, 'bank_transfer', 'captured', [[1, 'shipped', [[7, 0, 1]]]]],
+  [1046, 1, 2, 'card', 'captured', [[1, 'preparing', [[4, 0, 1]]], [4, 'shipped', [[21, 0, 2]]]]],
+  [1045, 3, 3, 'card', 'captured', [[1, 'shipped', [[7, 0, 1]]]]],
   [1044, 4, 4, 'cod', 'pending', [[1, 'awaiting_vendor', [[2, 0, 4]]], [3, 'accepted', [[17, 0, 1]]]]],
-  [1043, 1, 6, 'bank_transfer', 'captured', [[3, 'delivered', [[15, 1, 1]]], [5, 'delivered', [[28, 0, 2]]]]],
-  [1042, 5, 8, 'bank_transfer', 'captured', [[1, 'delivered', [[1, 0, 2]]]]],
+  [1043, 1, 6, 'card', 'captured', [[3, 'delivered', [[15, 1, 1]]], [5, 'delivered', [[28, 0, 2]]]]],
+  [1042, 5, 8, 'card', 'captured', [[1, 'delivered', [[1, 0, 2]]]]],
   [1041, 6, 10, 'cod', 'captured', [[2, 'completed', [[9, 0, 3], [10, 0, 1]]]]],
-  [1040, 1, 13, 'bank_transfer', 'captured', [[1, 'completed', [[2, 2, 1]]], [6, 'completed', [[35, 0, 1]]]]],
-  [1039, 7, 15, 'bank_transfer', 'partially_refunded', [[1, 'return_requested', [[3, 0, 1]]]]],
+  [1040, 1, 13, 'card', 'captured', [[1, 'completed', [[2, 2, 1]]], [6, 'completed', [[35, 0, 1]]]]],
+  [1039, 7, 15, 'card', 'partially_refunded', [[1, 'return_requested', [[3, 0, 1]]]]],
   [1038, 8, 18, 'cod', 'pending', [[1, 'rejected_by_vendor', [[5, 0, 2]]]]],
-  [1037, 1, 21, 'bank_transfer', 'refunded', [[4, 'canceled_by_customer', [[23, 0, 1]]]]],
-  [1036, 9, 25, 'bank_transfer', 'captured', [[1, 'completed', [[4, 0, 1], [1, 0, 1]]]]],
+  [1037, 1, 21, 'card', 'refunded', [[4, 'canceled_by_customer', [[23, 0, 1]]]]],
+  [1036, 9, 25, 'card', 'captured', [[1, 'completed', [[4, 0, 1], [1, 0, 1]]]]],
   [1035, 2, 30, 'cod', 'captured', [[1, 'completed', [[7, 0, 1]]], [2, 'completed', [[8, 2, 1]]]]],
-  [1034, 3, 40, 'bank_transfer', 'captured', [[1, 'delivery_failed', [[2, 1, 1]]]]],
+  [1034, 3, 40, 'card', 'captured', [[1, 'delivery_failed', [[2, 1, 1]]]]],
 ];
 
 const FLOW: SubStatus[] = ['awaiting_vendor', 'accepted', 'preparing', 'ready_to_ship', 'shipped', 'delivered', 'completed'];

@@ -10,7 +10,7 @@ import { api, apiBlob } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
 import { labelOf, money, toneOf } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
-import { formatDate, intlLocale, nameIn, type Locale } from '@/lib/i18n';
+import { formatDate, intlLocale, nameIn, PLATFORM_TIME_ZONE, type Locale } from '@/lib/i18n';
 
 interface Point {
   day: string;
@@ -51,9 +51,11 @@ const PRESETS = [
   { days: 90, label: '90 يوماً', en: '90 days' },
 ] as const;
 
-/** أيام UTC كما يقرؤها الخادم — «اليوم» هنا هو يوم الدفتر نفسه */
-const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
-const shift = (iso: string, days: number): string => isoDay(new Date(new Date(`${iso}T00:00:00Z`).getTime() + days * 86_400_000));
+/** حساب تقويم على نصّ اليوم — بلا توقيت */
+const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
+const shift = (iso: string, days: number): string => utcDay(new Date(new Date(`${iso}T00:00:00Z`).getTime() + days * 86_400_000));
+/** «اليوم» يوم المنصّة كما يقرؤه الخادم (10 ديسمبر 2026) — كان يوم UTC فيتأخّر يوماً قبل الثالثة فجراً */
+const PLATFORM_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: PLATFORM_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
 
 const formatsOf = (locale: Locale) => ({
   date: { format: (d: Date | number) => formatDate(locale, d, 'date', 'UTC') },
@@ -100,6 +102,8 @@ function Chart({ c }: { c: CurrencyReport }) {
   const locale = useLocale();
   const [metric, setMetric] = useState<'sales' | 'orders'>('sales');
   const data = bars(c.series, locale);
+  const [pick, setPick] = useState<string | null>(null);
+  const picked = data.find((b) => b.title === pick);
   const value = (b: Bar): number => (metric === 'sales' ? Number(b.sales) : b.orders);
   const max = Math.max(1, ...data.map(value));
   const text = (b: Bar) =>
@@ -124,7 +128,13 @@ function Chart({ c }: { c: CurrencyReport }) {
       </div>
       <div className="vx-chart" aria-hidden>
         {data.map((b) => (
-          <span key={b.title} className="vx-bar" title={`${text(b)} — ${b.title}`}>
+          <span
+            key={b.title}
+            className="vx-bar"
+            title={`${text(b)} — ${b.title}`}
+            data-picked={b.title === pick || undefined}
+            onClick={() => setPick((p) => (p === b.title ? null : b.title))}
+          >
             <span
               className={`vx-bar__fill${metric === 'sales' ? ' vx-bar__fill--money' : ''}`}
               style={{ blockSize: `${Math.max(3, Math.round((value(b) / max) * 150))}px` }}
@@ -133,6 +143,12 @@ function Chart({ c }: { c: CurrencyReport }) {
           </span>
         ))}
       </div>
+      {/* اللمس لا «يمرّ فوق» العمود: لمسه يكتب قيمته وتاريخه هنا، ولمسه ثانية يخفيها (9 ديسمبر 2026) */}
+      {picked ? (
+        <p className="vx-chart__pick" aria-hidden>
+          <span className={metric === 'sales' ? 'money' : undefined}>{text(picked)}</span> — {picked.title}
+        </p>
+      ) : null}
       {/* الرسم لقارئ الشاشة: الأرقام نفسها جدولاً — داخل غلاف مخفي، لأنّ الجدول لا يصغر لعرض 1px فكان يمدّ الصفحة جانبياً على الجوال */}
       <div className="visually-hidden">
         <table>
@@ -152,8 +168,8 @@ function Chart({ c }: { c: CurrencyReport }) {
       <p className="vx-hint">
         <Icon name="info" size={13} />
         {t(
-          `مرّر على العمود لترى قيمته. المبيعات من دفترك (قيود البيع)، بعملة التسوية ${c.currency}، وأيام الرسم بتوقيت UTC كأيام الدفتر.`,
-          `Hover over a bar to see its value. Sales come from your ledger (sale entries), in settlement currency ${c.currency}; chart days are in UTC, like the ledger.`,
+          `مرّر على العمود أو المسه لترى قيمته. المبيعات من دفترك (قيود البيع)، بعملة التسوية ${c.currency}، وأيام الرسم بتوقيت UTC كأيام الدفتر.`,
+          `Hover over or tap a bar to see its value. Sales come from your ledger (sale entries), in settlement currency ${c.currency}; chart days are in UTC, like the ledger.`,
         )}
       </p>
     </section>
@@ -305,7 +321,7 @@ function CurrencySection({ c, report, multi }: { c: CurrencyReport; report: Repo
 export default function ReportsPage() {
   const t = useT();
   const locale = useLocale();
-  const today = isoDay(new Date());
+  const today = PLATFORM_DAY.format(new Date());
   const [preset, setPreset] = useState<number | null>(30);
   const [from, setFrom] = useState(shift(today, -29));
   const [to, setTo] = useState(today);

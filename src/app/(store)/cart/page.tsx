@@ -48,17 +48,30 @@ export default function CartPage() {
   const couponInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
+  /**
+   * فشل جلب السلة — منفصل عن خطأ الإجراءات (10 ديسمبر 2026): كان فشل الفتح يبقى ظاهراً ولو نجح
+   * التحديث عند الرجوع، وفشل الرجوع يُتجاهل حتى بلا سلة على الشاشة. الآن: يزول بأول جلب ينجح، وفشل
+   * التحديث والسلة معروضة لا يستبدلها برسالة.
+   */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = cart !== null;
+  }, [cart]);
+
   const returned = useReturnTick();
   useEffect(() => {
     let alive = true;
     void cartApi
       .get()
       .then((c) => {
-        if (alive) setCart(c);
+        if (!alive) return;
+        setCart(c);
+        setLoadError(null);
       })
       .catch((err: unknown) => {
-        // فشل التحديث عند الرجوع لا يستبدل السلة برسالة
-        if (alive && !returned) setError(err instanceof Error ? err.message : t('تعذّر تحميل السلة.', "Couldn't load the cart."));
+        // فشل التحديث عند الرجوع لا يستبدل السلة المعروضة برسالة
+        if (alive && !shown.current) setLoadError(err instanceof Error ? err.message : t('تعذّر تحميل السلة.', "Couldn't load the cart."));
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -96,7 +109,7 @@ export default function CartPage() {
     return (
       <div className="sp-page sp-page--lg">
         <PageHead title={t('سلّتك', 'Your cart')} meta={t('لا قطع', 'No items')} />
-        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {error || loadError ? <Alert tone="danger">{error ?? loadError}</Alert> : null}
         <EmptyState
           icon="cart"
           title={t('سلّتك فارغة', 'Your cart is empty')}
@@ -283,17 +296,31 @@ export default function CartPage() {
               </div>
             </dl>
             {cart.groups.some((g) => g.storeCurrency !== cart.currency) ? (
+              // أوضح بطلب صاحبة المشروع (12 ديسمبر 2026): جملة لكل فكرة، وعملة المتجر باسمها بدل «بعملته»
               <p className="sp-sum__fx">
                 {locale === 'en' ? (
                   <>
-                    All amounts are in your currency (<span className="num">{cart.currency}</span>) at today&apos;s exchange
-                    rate, and that is what you pay; the shop&apos;s price in its own currency is under each item. Change the
-                    currency from the page header.
+                    You pay in <span className="num">{cart.currency}</span>.
+                    <br />
+                    Prices from shops that sell in{' '}
+                    <span className="num">{[...new Set(cart.groups.map((g) => g.storeCurrency).filter((c) => c !== cart.currency))].join(', ')}</span>{' '}
+                    are converted to <span className="num">{cart.currency}</span> at today&apos;s exchange rate.
+                    <br />
+                    The shop&apos;s original price is in small print under each item.
+                    <br />
+                    To pay in another currency, change it at the top of the page.
                   </>
                 ) : (
                   <>
-                    كل المبالغ بعملتك (<span className="num">{cart.currency}</span>) بسعر صرف اليوم، وهي ما تدفعه؛ سعر
-                    المتجر بعملته تحت قطعته. تغيّر العملة من رأس الصفحة.
+                    تدفع بعملة <span className="num">{cart.currency}</span>.
+                    <br />
+                    أسعار المتاجر التي تبيع بعملة{' '}
+                    <span className="num">{[...new Set(cart.groups.map((g) => g.storeCurrency).filter((c) => c !== cart.currency))].join('، ')}</span>{' '}
+                    حُوّلت إلى <span className="num">{cart.currency}</span> بسعر صرف اليوم.
+                    <br />
+                    السعر الأصلي بعملة المتجر مكتوب بخط صغير تحت كل قطعة.
+                    <br />
+                    لتدفع بعملة أخرى، غيّرها من أعلى الصفحة.
                   </>
                 )}
               </p>

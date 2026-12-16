@@ -563,9 +563,9 @@ const PAGE_TEXT: [string, string, string, string, string, boolean, boolean][] = 
   [
     'faq',
     'الأسئلة الشائعة',
-    'كيف أدفع؟\nبالتحويل عبر كليك أو عند الاستلام، حسب ما يقبله المتجر.\n\nمتى يصل طلبي؟\nخلال 2–4 أيام داخل الأردن من شحنه.\n\nهل أستطيع الإرجاع؟\nنعم، خلال 14 يوماً من الاستلام إن كانت القطعة بحالتها.',
+    'كيف أدفع؟\nبالبطاقة عند إتمام الطلب.\n\nمتى يصل طلبي؟\nخلال 2–4 أيام داخل الأردن من شحنه.\n\nهل أستطيع الإرجاع؟\nنعم، خلال 14 يوماً من الاستلام إن كانت القطعة بحالتها.',
     'FAQ',
-    'How do I pay?\nBy CliQ transfer or cash on delivery, depending on what the shop accepts.\n\nWhen will my order arrive?\nWithin 2–4 days inside Jordan once shipped.\n\nCan I return an item?\nYes, within 14 days of delivery if the item is in its original condition.',
+    'How do I pay?\nBy card at checkout.\n\nWhen will my order arrive?\nWithin 2–4 days inside Jordan once shipped.\n\nCan I return an item?\nYes, within 14 days of delivery if the item is in its original condition.',
     true,
     true,
   ],
@@ -819,11 +819,6 @@ function fxRates(): AdminFxRate[] {
 function settings(): AdminSetting[] {
   const s = (key: string, value: string | number, days: number | null): AdminSetting => ({ key, value, updatedAt: days === null ? null : daysAgo(days) });
   return [
-    s('transfer_beneficiary', 'شركة بسطة للتجارة الإلكترونية', 40),
-    s('transfer_cliq_alias', 'BASTA', 40),
-    s('transfer_iban', 'JO94 CBJO 0010 0000 0000 0131 0003 02', 40),
-    s('transfer_bank', 'بنك القاهرة عمّان', 40),
-    s('transfer_window_hours', 48, 22),
     s('hold_period_days', 14, 60),
     s('suspension_payout_hold_days', 90, 60),
     s('return_window_days', 14, 60),
@@ -891,7 +886,7 @@ function audit(): AdminAuditEntry[] {
     ['commission.code_create', 'CommissionCoupon', uid(36, 1), null, { code: 'WELCOME3', pointsBps: 300 }, 60, 0, omar, 'admin'],
     ['commission.code_redeem', 'CommissionCoupon', uid(36, 1), null, { vendor: 'ورق وحبر' }, 50, 0, null, 'vendor_owner'],
     ['customer.suspend', 'User', uid(7, 10), { status: 'active' }, { status: 'suspended' }, 12, 3, nour, 'admin'],
-    ['payment.transfer_confirmed', 'Order', uid(8, 1046), { paymentStatus: 'awaiting_transfer' }, { paymentStatus: 'captured' }, 2, 2, omar, 'admin'],
+    ['payment.captured', 'Order', uid(8, 1046), { paymentStatus: 'pending' }, { paymentStatus: 'captured' }, 2, 2, omar, 'admin'],
     ['payout.paid', 'PayoutRequest', uid(42, 2), { status: 'approved' }, { status: 'paid', reference: 'TRX-55120' }, 13, 1, omar, 'admin'],
     ['storefront.featured', 'Setting', 'featured_products', { count: 5 }, { count: 6 }, 14, 4, hiba, 'admin'],
     ['auth.login_failed', 'User', uid(40, 4), null, { reason: 'wrong_password' }, 3, 8, null, null],

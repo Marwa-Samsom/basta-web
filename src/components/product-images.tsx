@@ -6,27 +6,27 @@ import { Alert } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { num, type ProductImage, type Variant } from '@/lib/catalog';
-import type { Translate } from '@/lib/i18n';
+import { nameIn, textIn, valueIn, type Locale, type Translate } from '@/lib/i18n';
 
 /**
  * قيم الربط من الخيارات المحفوظة: كل قيمة لكل محور («اللون: أحمر»، «المقاس: M») —
  * الصورة لقيمة تظهر مع كل متغيّر يحملها، أحمر بأي مقاس. بلا محاور (منتج بسعر واحد)
  * لا ربط.
  */
-function linkOptions(variants: readonly Variant[], t: Translate) {
+function linkOptions(variants: readonly Variant[], t: Translate, locale: Locale) {
   const values: { valueId: string; label: string }[] = [];
   const seen = new Set<string>();
   for (const v of variants) {
     for (const o of v.options) {
       if (seen.has(o.valueId)) continue;
       seen.add(o.valueId);
-      values.push({ valueId: o.valueId, label: `${o.nameAr}: ${o.valueAr}` });
+      values.push({ valueId: o.valueId, label: `${nameIn(locale, o)}: ${valueIn(locale, o)}` });
     }
   }
   const variantLabel = (id: string): string => {
     const v = variants.find((x) => x.id === id);
     if (!v) return t('خيار لم يعد موجوداً', 'An option that no longer exists');
-    const label = v.options.map((o) => o.valueAr).join(' / ') || v.sku;
+    const label = v.options.map((o) => valueIn(locale, o)).join(' / ') || v.sku;
     return t(`${label} فقط`, `${label} only`);
   };
   return { values, variantLabel };
@@ -71,7 +71,7 @@ export function ProductImages({
 }) {
   const t = useT();
   const locale = useLocale();
-  const links = useMemo(() => linkOptions(variants, t), [variants, t]);
+  const links = useMemo(() => linkOptions(variants, t, locale), [variants, t, locale]);
   const input = useRef<HTMLInputElement>(null);
   const [problems, setProblems] = useState<string[]>([]);
   /** ما رُفض من الملفات المختارة لسبب فيها — تحت مربّع «أضف صورة» بإطار أحمر (1 ديسمبر 2026) */
@@ -257,7 +257,7 @@ export function ProductImages({
                 {src ? (
                   // مصغّرة من خادم الرفع مباشرةً؛ next/image يحتاج إعداد مضيف بعيد
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={src} alt={image.altAr ?? t(`صورة المنتج ${num(i + 1)}`, `Product image ${num(i + 1, locale)}`)} draggable={false} />
+                  <img src={src} alt={textIn(locale, image.altAr, image.altEn) ?? t(`صورة المنتج ${num(i + 1)}`, `Product image ${num(i + 1, locale)}`)} draggable={false} />
                 ) : (
                   <Icon name="image" size={24} />
                 )}

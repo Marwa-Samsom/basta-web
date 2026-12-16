@@ -100,11 +100,10 @@ export const ACTION_LABEL_EN: Partial<Record<SubOrderStatus, string>> = {
   canceled_by_customer: 'Cancel this shop',
 };
 
-/** حال الردّ للإدارة — «بانتظار التحويل» مالٌ لم يخرج بعد: الإدارة تحوّله وتسجّل مرجعه */
+/** حال الردّ للإدارة — الردّ يخرج من البوابة دائماً؛ لا «بانتظار التحويل» منذ إلغاء الدفع بالتحويل (10 ديسمبر 2026) */
 export const REFUND_STATUS: Readonly<Record<string, string>> = {
   pending: 'قيد التنفيذ',
   processing: 'قيد التنفيذ',
-  awaiting_transfer: 'بانتظار التحويل',
   succeeded: 'تمّ',
   failed: 'فشل',
 };
@@ -112,16 +111,14 @@ export const REFUND_STATUS: Readonly<Record<string, string>> = {
 export const REFUND_STATUS_EN: Readonly<Record<string, string>> = {
   pending: 'In progress',
   processing: 'In progress',
-  awaiting_transfer: 'Awaiting transfer',
   succeeded: 'Done',
   failed: 'Failed',
 };
 
-/** حال الدفع للإدارة — رمز الخادم لا يُعرض كما هو (PaymentStatus بحالاته التسع) */
+/** حال الدفع للإدارة — رمز الخادم لا يُعرض كما هو (PaymentStatus بحالاته الثماني) */
 export const PAYMENT_STATUS: Readonly<Record<string, string>> = {
   pending: 'قيد المعالجة',
   requires_action: 'بانتظار تأكيد البنك',
-  awaiting_transfer: 'بانتظار التحويل',
   authorized: 'محجوز على البطاقة',
   captured: 'مدفوع',
   partially_refunded: 'مُسترَد جزئياً',
@@ -133,7 +130,6 @@ export const PAYMENT_STATUS: Readonly<Record<string, string>> = {
 export const PAYMENT_STATUS_EN: Readonly<Record<string, string>> = {
   pending: 'Processing',
   requires_action: 'Awaiting bank confirmation',
-  awaiting_transfer: 'Awaiting transfer',
   authorized: 'Authorized on card',
   captured: 'Paid',
   partially_refunded: 'Partially refunded',
@@ -261,7 +257,7 @@ export interface SubOrderView {
     /** سبب رفض البائع — BUY-047 */
     resolutionNote?: string | null;
   }[];
-  refunds: { id: string; amountMinorUnits: string; reason: string; status: string; transferReference?: string | null; createdAt: string }[];
+  refunds: { id: string; amountMinorUnits: string; reason: string; status: string; createdAt: string }[];
   disputes: { id: string; reasonCode: string; status: string; createdAt: string }[];
 }
 

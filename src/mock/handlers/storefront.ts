@@ -30,7 +30,7 @@ import { db, newId, nowIso, save } from '../store';
 /**
  * واجهة المتجر للمشتري: القوائم والبحث وصفحات المنتج والمتجر، والرئيسية (لافتات وحملات
  * ونوافذ)، والسلة والدفع والتتبّع وصفحات المحتوى. أسعار صرف ثابتة للعرض وحده، ولا قواعد
- * تجارية حقيقية: الكوبون يُطرح كنسبة، والطلب «يُحجز بانتظار التحويل».
+ * تجارية حقيقية: الكوبون يُطرح كنسبة، والبطاقة رمز تجربة.
  *
  * Storefront mock handlers (catalog, home, cart, checkout, tracking, content pages).
  */
@@ -756,26 +756,15 @@ post('/checkout/quote', (req) => {
   return cartView(cart, req.lang);
 });
 
-get('/checkout/payment-method', () => ({ method: 'bank_transfer', windowHours: 48, ready: true, cliq: true }));
+/** دُفع بالبطاقة ورفضها البنك — لم يُقسَّم الطلب على المتاجر */
+export const paymentFailed = (o: Order): boolean => o.paymentStatus === 'failed';
 
-export const TRANSFER_WINDOW_HOURS = 48;
-
-export function transferView(order: Order) {
-  const t = db().storeTransfers[order.number];
-  return {
-    reference: order.number,
-    expiresAt: t?.expiresAt ?? new Date(new Date(order.createdAt).getTime() + TRANSFER_WINDOW_HOURS * 3_600_000).toISOString(),
-    windowHours: TRANSFER_WINDOW_HOURS,
-    beneficiary: 'بسطة للتجارة الإلكترونية',
-    bank: 'البنك العربي',
-    iban: 'JO71ARAB1180000000118000012345',
-    cliqAlias: 'BASTA',
-  };
-}
-
-/** بانتظار التحويل ولم يُلغَ — لم يُقسَّم بعد على المتاجر */
-export const awaitingTransfer = (o: Order): boolean => o.paymentStatus === 'awaiting_transfer' && !db().storeTransfers[o.number]?.canceled;
-export const transferCanceled = (o: Order): boolean => o.paymentStatus === 'awaiting_transfer' && !!db().storeTransfers[o.number]?.canceled;
+/** بطاقات التجربة التي تُرفض — رموز شكلية، لا بوابة هنا */
+const DECLINED: Record<string, { ar: string; en: string }> = {
+  tok_decline: { ar: 'رفض البنك البطاقة.', en: 'The bank declined the card.' },
+  tok_insufficient: { ar: 'رصيد البطاقة لا يكفي.', en: 'The card has insufficient funds.' },
+  tok_timeout_fail: { ar: 'انقطع الاتصال بالبنك قبل الخصم.', en: 'The connection to the bank dropped before the charge.' },
+};
 
 /** مجاميع الطلب بعملته — البنود والشحن بعملة متاجرها في البذرة */
 export function subMoney(o: Order, s: SubOrder) {
@@ -800,17 +789,14 @@ export const orderByNumber = (n: string): Order | undefined => db().orders.find(
 
 function orderResult(o: Order, lang: Lang) {
   const m = orderMoney(o);
-  const canceled = transferCanceled(o);
+  const failed = paymentFailed(o);
   return {
     orderId: o.id,
     orderNumber: o.number,
-    outcome: canceled ? 'failed' : awaitingTransfer(o) ? 'awaiting_transfer' : 'paid',
+    outcome: failed ? 'failed' : 'paid',
     total: { minorUnits: String(m.grand), currency: o.currency },
     subOrderCount: o.subOrders.length,
-    ...(canceled
-      ? { failure: { code: 'canceled_by_customer', message: tr(lang, 'ألغيت الطلب قبل التحويل.', 'You canceled the order before transferring.') } }
-      : {}),
-    ...(awaitingTransfer(o) ? { transfer: transferView(o) } : {}),
+    ...(failed ? { failure: { code: 'card_declined', message: tr(lang, 'رفض البنك البطاقة.', 'The bank declined the card.') } } : {}),
     ...(o.couponCode && o.discountMinor ? { coupon: { code: o.couponCode, discount: { minorUnits: String(o.discountMinor), currency: o.currency } } } : {}),
   };
 }
@@ -827,6 +813,7 @@ post('/checkout', (req) => {
   if (view.blockers.length) return fail(409, view.blockers[0]!, 'CART_BLOCKED', { blockers: view.blockers });
   const address = (req.body?.['address'] ?? {}) as Record<string, unknown>;
   const s = (k: string): string => (typeof address[k] === 'string' ? (address[k] as string).trim() : '');
+  const declined = DECLINED[String(req.body?.['paymentToken'] ?? '')];
   const freeShip = cart.couponCode ? couponRule(cart.couponCode) : null;
 
   const numbers = db().orders.map((o) => Number(o.number.slice(-6)) || 0);
@@ -849,7 +836,7 @@ post('/checkout', (req) => {
       status: 'awaiting_vendor',
       items: lines.map((l) => {
         const { product, variant } = variantOf(l.variantId)!;
-        variant.reserved += l.qty;
+        if (!declined) variant.reserved += l.qty;
         return { id: newId(), productId: product.id, variantId: variant.id, qty: l.qty, unitMinor: variant.priceMinor };
       }),
       shippingMinor: freeShip?.type === 'free_shipping' && freeShip.shopId === shopId ? 0 : shippingFor(shop),
@@ -864,8 +851,8 @@ post('/checkout', (req) => {
     customerId: DEMO_USER.id,
     createdAt: at,
     currency: cart.currency,
-    paymentMethod: 'bank_transfer',
-    paymentStatus: 'awaiting_transfer',
+    paymentMethod: 'card',
+    paymentStatus: declined ? 'failed' : 'captured',
     couponCode: view.totals.discount.minorUnits !== '0' ? cart.couponCode : null,
     discountMinor: Number(view.totals.discount.minorUnits),
     address: {
@@ -880,51 +867,28 @@ post('/checkout', (req) => {
     subOrders,
   };
   db().orders.unshift(order);
-  db().storeTransfers[number] = {
-    reference: number,
-    expiresAt: new Date(Date.now() + TRANSFER_WINDOW_HOURS * 3_600_000).toISOString(),
-    canceled: false,
-  };
+  // رُفضت البطاقة: السلة كما هي، ولا قطعة محجوزة
+  if (declined) {
+    save();
+    return { orderId: order.id, orderNumber: number, outcome: 'failed' };
+  }
   delete db().storeCarts[cart.token];
   // سلة جديدة فارغة بالرمز نفسه — الرأس يقرأ صفراً لا «السلة غير موجودة»
   db().storeCarts[cart.token] = { token: cart.token, currency: cart.currency, lines: [], couponCode: null, quoted: false };
   pushNotification(
-    'order_awaiting_transfer',
-    `طلبك ${number} محجوز لك 48 ساعة — حوّل المبلغ واكتب رقم الطلب في الملاحظة.`,
-    `Your order ${number} is reserved for 48 hours — transfer the amount and write the order number in the note.`,
+    'order_placed',
+    `تأكّد طلبك ${number} — نبلغك عند كل خطوة.`,
+    `Your order ${number} is confirmed — we’ll update you at every step.`,
     `/account/orders/${number}`,
   );
-  pushNotification('admin_transfer_awaiting', `تحويل مشترٍ للطلب ${number} ينتظر التأكيد.`, `A buyer transfer for order ${number} is awaiting confirmation.`, '/admin/transfers', 'admin');
+  pushNotification('vendor_new_order', `طلب جديد ${number} لمتجرك — اقبله خلال 48 ساعة.`, `New order ${number} for your shop — accept it within 48 hours.`, '/vendor/orders', 'vendor');
   save();
-  return { orderId: order.id, orderNumber: number, outcome: 'awaiting_transfer' };
+  return { orderId: order.id, orderNumber: number, outcome: 'paid' };
 });
 
 get('/checkout/orders/:number', (req) => {
   const o = orderByNumber(req.params['number'] ?? '');
   if (!o) return fail(404, tr(req.lang, 'الطلب غير موجود.', 'Order not found.'), 'NOT_FOUND');
-  return orderResult(o, req.lang);
-});
-
-/** إلغاء طلب لم يُحوَّل مبلغه: تعود القطع للمتاجر */
-export function cancelTransfer(o: Order): void {
-  const t = db().storeTransfers[o.number] ?? { reference: o.number, expiresAt: nowIso(), canceled: false };
-  if (t.canceled) return;
-  t.canceled = true;
-  db().storeTransfers[o.number] = t;
-  for (const s of o.subOrders) {
-    for (const i of s.items) {
-      const v = variantOf(i.variantId)?.variant;
-      if (v) v.reserved = Math.max(0, v.reserved - i.qty);
-    }
-  }
-  save();
-}
-
-post('/checkout/orders/:number/cancel', (req) => {
-  const o = orderByNumber(req.params['number'] ?? '');
-  if (!o) return fail(404, tr(req.lang, 'الطلب غير موجود.', 'Order not found.'), 'NOT_FOUND');
-  if (!awaitingTransfer(o)) return fail(409, tr(req.lang, 'لا يمكن إلغاء هذا الطلب الآن.', "This order can't be canceled now."), 'INVALID_STATE');
-  cancelTransfer(o);
   return orderResult(o, req.lang);
 });
 

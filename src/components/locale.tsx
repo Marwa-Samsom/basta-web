@@ -3,6 +3,8 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { api, session } from '@/lib/api';
 import { DEFAULT_LOCALE, LOCALE_COOKIE, translator, type Locale, type Translate } from '@/lib/i18n';
+import { confirmDiscard } from '@/lib/unsaved';
+import { useConfirm } from '@/components/confirm';
 
 const LocaleContext = createContext<Locale>(DEFAULT_LOCALE);
 
@@ -36,11 +38,17 @@ async function chooseLocale(next: Locale): Promise<void> {
  */
 export function LanguageToggle() {
   const locale = useLocale();
+  const ask = useConfirm();
   const next: Locale = locale === 'ar' ? 'en' : 'ar';
   const label = next === 'en' ? 'English' : 'العربية';
+  // نموذج فيه ما لم يُحفظ: سؤال قبل إعادة التحميل التي تمحوه (10 ديسمبر 2026)
+  const toggle = async (): Promise<void> => {
+    if (!(await confirmDiscard(ask, { ar: 'تبديل اللغة', en: 'Switching the language' }, locale === 'en'))) return;
+    await chooseLocale(next);
+  };
   return (
     // مربّع كأخواته في الرأس بلا أيقونة: على عرض 400 لا يتّسع الرأس لزرّ أعرض
-    <button type="button" className="icon-btn lang-btn" lang={next} aria-label={label} title={label} onClick={() => void chooseLocale(next)}>
+    <button type="button" className="icon-btn lang-btn" lang={next} aria-label={label} title={label} onClick={() => void toggle()}>
       {next === 'en' ? 'EN' : 'ع'}
     </button>
   );

@@ -8,8 +8,8 @@ import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { session } from '@/lib/api';
-import { useAdminList } from '@/lib/admin';
-import { localized, textIn, type Locale, type Translate } from '@/lib/i18n';
+import { useAdminList, useDebounced } from '@/lib/admin';
+import { localized, textIn, type Translate } from '@/lib/i18n';
 import { itemName, labelOf, money, toneOf, when } from '@/lib/orders';
 import { imageUrl } from '@/lib/storefront';
 
@@ -19,7 +19,7 @@ interface Row {
   currency: string;
   grandTotalMinorUnits: string;
   placedAt: string;
-  payment?: { status: string; failureCode: string | null; expiresAt: string | null } | null;
+  payment?: { status: string; failureCode: string | null } | null;
   stores: {
     vendor: string;
     vendorEn?: string | null;
@@ -55,35 +55,17 @@ const PARENT_TONE: Record<string, string> = {
 const thumbOf = (key: string | null | undefined): string | null =>
   key ? imageUrl(`/uploads/${key}/thumb.webp`) : null;
 
-/** طلب بتحويل لم يُقسَّم بعد: ينتظر تحويله، أو أُلغي قبله — حالته من الدفعة لا من المتاجر */
-function transferState(o: Row, t: Translate, locale: Locale): { label: string; tone: string; note: string } | null {
-  if (o.status === 'pending_payment' && o.payment?.status === 'awaiting_transfer') {
-    return {
-      label: t('بانتظار تحويلك', 'Awaiting your transfer'),
-      tone: 'badge--warning',
-      note: o.payment.expiresAt
-        ? t(
-            `حوّل المبلغ قبل ${when(o.payment.expiresAt)} ليصل طلبك إلى المتاجر.`,
-            `Transfer the amount before ${when(o.payment.expiresAt, locale)} so your order reaches the shops.`,
-          )
-        : t('حوّل المبلغ ليصل طلبك إلى المتاجر.', 'Transfer the amount so your order reaches the shops.'),
-    };
-  }
-  if (o.status === 'payment_failed') {
-    const code = o.payment?.failureCode;
-    return {
-      label: code === 'canceled_by_customer' ? t('ألغيته قبل التحويل', 'You canceled it before transferring') : t('أُلغي', 'Canceled'),
-      tone: 'badge--rejected',
-      note:
-        code === 'transfer_expired'
-          ? t(
-              'لم يصلنا التحويل خلال المهلة، فأُلغي وعادت القطع للمتاجر.',
-              "Your transfer didn't reach us in time, so the order was canceled and the items went back to the shops.",
-            )
-          : t('لم يُدفع، ولم يصل إلى المتاجر.', "It wasn't paid and didn't reach the shops."),
-    };
-  }
-  return null;
+/**
+ * طلب لم يُدفع فلم يُقسَّم على المتاجر — حالته من الدفعة لا من المتاجر. أُلغي «بانتظار تحويلك»
+ * ومهلته مع إلغاء الدفع بالتحويل (قرار صاحبة المشروع 10 ديسمبر 2026)
+ */
+function unpaidState(o: Row, t: Translate): { label: string; tone: string; note: string } | null {
+  if (o.status !== 'payment_failed') return null;
+  return {
+    label: t('أُلغي', 'Canceled'),
+    tone: 'badge--rejected',
+    note: t('لم يُدفع، ولم يصل إلى المتاجر.', "It wasn't paid and didn't reach the shops."),
+  };
 }
 
 /** تبويبات الحالة كما يصفّيها الخادم بحالة الأب (?status=) — «ملغى» يضمّ المُسترَد (BUY-006) */
@@ -141,9 +123,11 @@ function MyOrders() {
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   };
   const [search, setSearch] = useState('');
+  // الطلب للخادم بعد 300 مللي ثانية من آخر حرف لا مع كل حرف (10 ديسمبر 2026)
+  const term = useDebounced(search);
   const query = new URLSearchParams();
   if (tab) query.set('status', tab);
-  if (search.trim()) query.set('search', search.trim());
+  if (term.trim()) query.set('search', term.trim());
   const qs = query.toString();
   const list = useAdminList<Row, { counts: { all: number; active: number; completed: number; canceled: number } }>(
     signedIn ? `/me/orders${qs ? `?${qs}` : ''}` : null,
@@ -244,22 +228,24 @@ function MyOrders() {
       {rows && rows.length > 0 ? (
         <ul className="sp-orders">
           {rows.map((o) => {
-            const transfer = transferState(o, t, locale);
+            const unpaid = unpaidState(o, t);
             return (
             <li key={o.number}>
               <Link href={`/account/orders/${o.number}`} className="sp-order">
                 <span className="sp-order__head">
                   <span className="tile-icon sp-tile" aria-hidden>
-                    <Icon name={transfer && o.status === 'pending_payment' ? 'clock' : 'package'} size={15} />
+                    <Icon name="package" size={15} />
                   </span>
                   <span className="sp-order__no num">{o.number}</span>
                   <span className="sp-order__date">{when(o.placedAt, locale)}</span>
-                  <span className={`badge ${transfer?.tone ?? PARENT_TONE[o.status] ?? 'badge--pending'}`}>
-                    {transfer?.label ?? localized(locale, PARENT_LABEL, PARENT_LABEL_EN)[o.status] ?? o.status}
+                  <span className={`badge ${unpaid?.tone ?? PARENT_TONE[o.status] ?? 'badge--pending'}`}>
+                    {unpaid?.label ?? localized(locale, PARENT_LABEL, PARENT_LABEL_EN)[o.status] ?? o.status}
                   </span>
                   <span className="sp-order__total money num">{money(o.grandTotalMinorUnits, o.currency, locale)}</span>
                 </span>
-                {transfer ? <span className="sp-order__note">{transfer.note}</span> : null}
+                {unpaid ? <span className="sp-order__note" data-ugc>
+                    {unpaid.note}
+                  </span> : null}
                 <span className="sp-order__stores">
                   {o.stores.map((s, i) => (
                     <span key={i} className="sp-order__store">
@@ -292,7 +278,7 @@ function MyOrders() {
                   ))}
                 </span>
                 <span className="sp-order__foot">
-                  {transfer && o.status === 'pending_payment' ? t('كيف تحوّل', 'How to transfer') : t('التفاصيل والتتبّع', 'Details and tracking')}
+                  {t('التفاصيل والتتبّع', 'Details and tracking')}
                   <Icon name="chev-end" size={14} mirror />
                 </span>
               </Link>

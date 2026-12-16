@@ -10,7 +10,7 @@ import { ClearableInput, EmptyState } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
 import { useAction, useAdminList } from '@/lib/admin';
-import { intlLocale, localized, nameIn, type Locale } from '@/lib/i18n';
+import { intlLocale, localized, nameIn, valueIn, type Locale } from '@/lib/i18n';
 
 /**
  * رمز مستعمل أو قيمة مكرّرة (409 DUPLICATE) يخصّان خانة بعينها ولا يسمّيانها: يُعاد الخطأ
@@ -36,7 +36,7 @@ interface Attr {
   isFilterable: boolean;
   isVariantAxis: boolean;
   archivedAt: string | null;
-  values: { id: string; valueAr: string; hexColor: string | null; _count: Usage & { productImages: number } }[];
+  values: { id: string; valueAr: string; valueEn?: string | null; hexColor: string | null; _count: Usage & { productImages: number } }[];
   _count: Usage;
 }
 
@@ -437,7 +437,7 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                         <>
                           <ClearableInput
                             className="field__control"
-                            aria-label={t(`الاسم الصحيح لـ «${v.valueAr}»`, `Correct name for “${v.valueAr}”`)}
+                            aria-label={t(`الاسم الصحيح لـ «${v.valueAr}»`, `Correct name for “${valueIn('en', v)}”`)}
                             value={draft}
                             onChange={(e) => (fe.clear(`v-${v.id}`), setEditing({ id: v.id, text: e.target.value }))}
                             {...invalidProps(`attr-value-${v.id}`, fe.of(`v-${v.id}`))}
@@ -467,13 +467,13 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                         <>
                           <span className="badge">
                             {v.hexColor ? <span className="ac2-swatch" style={{ background: v.hexColor }} aria-hidden /> : null}
-                            {v.valueAr}
+                            {valueIn(locale, v)}
                           </span>
                           <span className="ac2-fine">{usageText(v._count, locale)}</span>
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm"
-                            aria-label={t(`صحّح «${v.valueAr}»`, `Correct “${v.valueAr}”`)}
+                            aria-label={t(`صحّح «${v.valueAr}»`, `Correct “${valueIn('en', v)}”`)}
                             onClick={() => setEditing({ id: v.id, text: v.valueAr })}
                           >
                             {t('صحّح', 'Correct')}
@@ -482,11 +482,11 @@ function AttrEditor({ attr: a, onChanged, onDeleted }: { attr: Attr; onChanged: 
                             <button
                               type="button"
                               className="btn btn--ghost btn--sm"
-                              aria-label={t(`احذف «${v.valueAr}»`, `Delete “${v.valueAr}”`)}
+                              aria-label={t(`احذف «${v.valueAr}»`, `Delete “${valueIn('en', v)}”`)}
                               disabled={act.busy}
                               onClick={async () => {
                                 const sure = await confirm({
-                                  title: t(`تحذف «${v.valueAr}»؟`, `Delete “${v.valueAr}”?`),
+                                  title: t(`تحذف «${v.valueAr}»؟`, `Delete “${valueIn('en', v)}”?`),
                                   body: t('لا يستعملها منتج ولا متغيّر — تختفي من خيارات البائعين.', 'No product or variant uses it — it disappears from sellers’ options.'),
                                   confirmLabel: t('احذف القيمة', 'Delete value'),
                                   danger: true,

@@ -1606,7 +1606,7 @@ a.stat:hover { box-shadow: var(--shadow-md); }
 /* شبكة المنتجات — بطاقة ST-01: صورة 4:5، اسم بسطرين، المتجر، السعر بالفيروزي */
 .pgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
   gap: var(--space-4);
 }
 .pcard {
@@ -1651,6 +1651,8 @@ a.stat:hover { box-shadow: var(--shadow-md); }
   line-height: 1.5;
   /* سطران كاملان (2 × 1.5): 2.8em تركت البطاقة بسطرين أطول 3 بكسل فينزل سطر السعر والقلب عن جاراتها */
   min-block-size: 3em;
+  /* كلمة بلا مسافات تنكسر داخل السطرين لا تفيض من البطاقة (9 ديسمبر 2026) */
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1667,6 +1669,9 @@ a.stat:hover { box-shadow: var(--shadow-md); }
   color: var(--text-muted);
   text-decoration: none;
   inline-size: fit-content;
+  /* واسم متجر بلا مسافات كذلك (9 ديسمبر 2026) */
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 .pcard__vendor:hover { color: var(--brand-text); }
 .pcard__stock { font-size: var(--text-2xs); font-weight: var(--weight-semi); color: var(--warning-text); }
@@ -1764,7 +1769,103 @@ a.stat:hover { box-shadow: var(--shadow-md); }
     align-items: center;
     min-block-size: 40px;
   }
-  /* «امسح المكتوب» يبقى 26 بكسل شكلاً، ومساحة لمسه 40 */
-  .field__clear { position: relative; }
+  /* «امسح المكتوب» يبقى 26 بكسل شكلاً، ومساحة لمسه 40. الزرّ يبقى absolute داخل خانته — وهو مرجع ‎::after‎
+     أصلاً: ‎position: relative‎ هنا كانت تخرجه بجانب الخانة فتقصر عن عرضها على كل جهاز لمس (9 ديسمبر 2026) */
   .field__clear::after { content: ''; position: absolute; inset: -7px; }
+}
+
+/* ===========================================================================
+   الجوال — جولة 9 ديسمبر 2026: ما فاض عن 320 أو قُصّ أو صغر عن الإصبع
+   =========================================================================== */
+
+/* رأس المتجر على 320: ستّ أدوات (العملة واللغة والوضع والجرس والحساب والسلة) كانت 323 بكسل في
+   288 متاحة فتمدّ كل صفحة إلى 339 وتقصّ السلة. تحت 360 فقط تصير 40 بفراغ 4 — فوقها تتّسع بمقاس 44 */
+@media (max-width: 359px) {
+  .store__bar { padding-inline: var(--space-3); }
+  .store__tools { --ctrl-h: 40px; gap: var(--space-1); }
+  .cur-pick { padding-inline: var(--space-1); }
+}
+
+/* زرّا اللغة والوضع: في الشريط على الشاشة الأعرض، وفي الدرج حين يضيق الشريط (dash-shell.tsx) */
+.dash__prefs--bar { display: contents; }
+.dash__prefs--side { display: none; }
+
+@media (max-width: 640px) {
+  /* عنوان الشريط كان يأخذ 34 بكسل فيُقصّ حتى «الطلبات» و«Products»: الأداتان انتقلتا إلى الدرج،
+     والخطّ درجة أصغر — و«…» تبقى احتياطاً لعنوان أطول من الشاشة */
+  .dash:not([data-tabs]) .dash__prefs--bar { display: none; }
+  .dash:not([data-tabs]) .dash__prefs--side {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+  .dash__title { font-size: var(--text-base); }
+}
+
+/* أهداف اللمس 40 فأكثر (9 ديسمبر 2026): أزرار الإغلاق والترتيب الصغيرة 28، والمفتاح المقسّم 32،
+   وروابط الدرج 34 — بالفأرة على الشاشة الكبيرة تبقى كما هي */
+@media (pointer: coarse), (max-width: 640px) {
+  .icon-btn--sm { inline-size: 40px; block-size: 40px; }
+  /* وزرّ بكلمة قصيرة («تمّ»، «OK») لا يضيق عن 40 */
+  .btn { min-inline-size: 40px; }
+  .seg__opt { min-height: 40px; }
+  .dash__link { min-height: var(--touch-min); }
+}
+
+/* Safari يقرّب الصفحة عند التركيز على خانة خطّها أصغر من 16: قائمة العملة الشفّافة فوق رمزها كانت 15.4 */
+@media (pointer: coarse), (max-width: 640px) {
+  .cur-pick__select { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  /* وعلى 320 درجة أخرى: «Announcements» أطول عنوان، 13 حرفاً، يتّسع كاملاً بلا «…» */
+  .dash__title { font-size: var(--text-sm); }
+}
+@media (max-width: 359px) {
+  /* حساب المشتري بلا درج (أقراص الأقسام): أدوات الشريط الأربع 40 بفراغ 4 فيتّسع «Notifications» */
+  .dash[data-tabs] .dash__tools { --ctrl-h: 40px; gap: var(--space-1); }
+}
+
+/* ===========================================================================
+   مسح الجوال الشامل (9 ديسمبر 2026) — ما وجده e2e/mobile-layout.spec.ts على كل المسارات
+   =========================================================================== */
+/* قائمة العملة الشفّافة تغطّي زرّها بإطاره: كانت داخل الإطار فتقصر عنه 2 بكسل (38) */
+.cur-pick__select { inset: -1px; inline-size: calc(100% + 2px); }
+@media (pointer: coarse), (max-width: 640px) {
+  /* روابط القوائم القصيرة عرضاً أيضاً: «طلباتي» في التذييل 35، و«منت» في مسار التنقّل 24 */
+  .store__foot-col a,
+  nav[aria-label] ol > li > a,
+  .ac-auth__foot a { min-inline-size: 40px; }
+  /* اسم المتجر تحت المنتج في البطاقة كان سطراً بارتفاع 19 */
+  .pcard__vendor { min-block-size: 40px; min-inline-size: 40px; }
+  /* روابط الصفّ الأساسية في الجداول المنهارة بطاقات على الجوال: رقم الطلب ورقم النزاع (21) */
+  .table td .stack > a,
+  .table td > a.num { display: inline-flex; align-items: center; min-block-size: 40px; }
+}
+@media (max-width: 640px) {
+  /* أسماء أساسية كانت تُختصر بـ«…» على سطر واحد فيضيع معناها على الجوال (اسم المتجر في الدرج، اسم المنتج في
+     الطلب والسلة والقوائم، اسم الفئة وتسمية الخانة في نماذج الإدارة): سطران قبل «…». ‎html‎ في أوّلها ليغلب
+     قاعدة كل شاشة (ملفّاتها تُحمَّل بعد هذا الملف) */
+  html :is(.dash__ident-name, .ac2-node__name, .ac2-rank__name, .ao-shop__name, .ms-row__name, .ms-subject__name,
+    .sd-shopcard__name, .sp-item__name, .vx-top__name, .vm-line__name, .vp-list__name, .vx-zone__name, .sd-facet__label),
+  html .ac2-form .field__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  /* تسمية الخلية في الجدول المنهار بطاقات باتجاه الصفحة: ‎rtl‎ الثابتة كانت تقلب «Total:» بالإنجليزي */
+  [dir='ltr'] .table td::before { direction: ltr; }
+  /* حدّ أدنى لعرض الخلايا النصّية الطويلة لا مكان له في البطاقة */
+  .table td.wrap { min-width: 0; }
+}
+@media (max-width: 640px) {
+  /* أرقام بطاقات المؤشّرات بخطّ أحادي تصغر على قدّ بطاقتها (كأرقام التقارير والمحفظة) بدل أن تفيض منها
+     أو تنكسر بنصّها حين يكبر المبلغ — والكسر احتياط أخير */
+  .stats > .stat,
+  .vm-balances > .stat { container-type: inline-size; }
+  .stats .stat__value,
+  .vm-balances .stat__value { font-size: clamp(var(--text-md), 11cqi, var(--text-xl)); overflow-wrap: anywhere; }
 }

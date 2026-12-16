@@ -123,33 +123,53 @@ function ProductsList() {
   const [archiving, setArchiving] = useState<string | null>(null);
   const listKey = useRef('');
 
+  /** رقم آخر طلب للقائمة — ردّ طلب أقدم (تبويب أو بحث سابق) لا يكتب فوق الأحدث (10 ديسمبر 2026) */
+  const request = useRef(0);
+
+  /**
+   * `quiet`: تحديث في الخلفية (الرجوع إلى التبويب) — إن كانت التصفية نفسها على الشاشة تُحدَّث الصفحة
+   * الأولى وتبقى صفحات «المزيد» كما هي، وفشله لا يمحو القائمة المعروضة بشريط خطأ (10 ديسمبر 2026).
+   * كان كل رجوع يُسقط ما أُلحق بـ«المزيد»، وردّ تبويب سابق يصل متأخراً فيعرض غير التبويب المختار.
+   */
   const load = useCallback(
-    async (status: TabKey, term: string, cat: string, order: SortOrder): Promise<void> => {
+    async (status: TabKey, term: string, cat: string, order: SortOrder, quiet = false): Promise<void> => {
       const params = new URLSearchParams({ pageSize: '20', sort: order });
       if (status !== 'all') params.set('status', status);
       if (term.trim()) params.set('search', term.trim());
       if (cat) params.set('category', cat);
+      const key = params.toString();
+      const keep = quiet && listKey.current === key;
+      const id = ++request.current;
       try {
-        const next = await api<Page<ProductListItem>>(`/vendor/products?${params.toString()}`);
-        listKey.current = params.toString();
+        const next = await api<Page<ProductListItem>>(`/vendor/products?${key}`);
+        if (id !== request.current) return;
+        listKey.current = key;
         setPage(next);
-        setExtra([]);
-        setBatches([]);
-        setMoreError(null);
-        setExhausted(false);
+        if (!keep) {
+          setExtra([]);
+          setBatches([]);
+          setMoreError(null);
+          setExhausted(false);
+        }
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('تعذّر تحميل المنتجات.', "Couldn't load products."));
+        if (id !== request.current) return;
+        // القائمة نفسها على الشاشة: فشل التحديث الصامت لا يستبدلها بخطأ — المحاولة التالية عند الرجوع
+        if (!keep) setError(err instanceof Error ? err.message : t('تعذّر تحميل المنتجات.', "Couldn't load products."));
       } finally {
-        setLoading(false);
+        if (id === request.current) setLoading(false);
       }
     },
     [t],
   );
 
   const returned = useReturnTick();
+  const lastReturn = useRef(returned);
   useEffect(() => {
-    const timer = setTimeout(() => void load(tab, search, category, sort), search ? 350 : 0);
+    // الرجوع وحده (لا تغيّر تصفية) تحديث هادئ
+    const quiet = lastReturn.current !== returned;
+    lastReturn.current = returned;
+    const timer = setTimeout(() => void load(tab, search, category, sort, quiet), search && !quiet ? 350 : 0);
     return () => clearTimeout(timer);
   }, [tab, search, category, sort, load, returned]);
 

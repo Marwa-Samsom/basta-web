@@ -121,6 +121,8 @@
 .ms-layout--vendor .ms-thread__scroll { padding: 14px var(--space-4); max-block-size: 380px; }
 .ms-thread__scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ms-thread__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+/* «رسائل أقدم» فوق الخيط (10 ديسمبر 2026) */
+.ms-thread__older { display: flex; justify-content: center; margin-block-end: 12px; }
 .ms-thread__note { font-size: var(--text-sm); color: var(--text-muted); text-align: center; padding: var(--space-6) var(--space-4); }
 
 .ms-msg { display: flex; justify-content: flex-start; }
@@ -309,4 +311,9 @@
   .ms-dialog__foot { flex-direction: column-reverse; }
   .ms-dialog__foot .btn { inline-size: 100%; }
   .ms-subject .badge { display: none; }
+}
+
+/* مسح الجوال (9 ديسمبر 2026): رقائق الردود الجاهزة 28 */
+@media (pointer: coarse), (max-width: 640px) {
+  .ms-chip { min-block-size: 40px; }
 }

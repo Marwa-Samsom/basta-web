@@ -7,7 +7,7 @@ import { DidYouMean } from '@/components/did-you-mean';
 import { Alert, EmptyState, MoreButton, PageHead, SortButton, type SortOrder } from '@/components/ui';
 import { AcceptCountdown } from '@/components/accept-countdown';
 import { Icon } from '@/components/icons';
-import { useAdminList } from '@/lib/admin';
+import { useAdminList, useDebounced } from '@/lib/admin';
 import { counted, WAITING_ORDERS } from '@/lib/arabic-count';
 import { hoursAr, labelOf, money, toneOf, when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
@@ -75,10 +75,12 @@ function VendorOrders() {
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   };
   const [search, setSearch] = useState('');
+  // الطلب للخادم بعد 300 مللي ثانية من آخر حرف لا مع كل حرف (10 ديسمبر 2026)
+  const term = useDebounced(search);
   const [sort, setSort] = useState<SortOrder>('newest');
   const q = new URLSearchParams({ sort });
   if (tab) q.set('status', tab);
-  if (search.trim()) q.set('search', search.trim());
+  if (term.trim()) q.set('search', term.trim());
   const list = useAdminList<Row, { counts: Record<string, number>; acceptanceHours: number }>(`/vendor/orders?${q}`, (r) => r.id);
   const { data, error } = list;
 

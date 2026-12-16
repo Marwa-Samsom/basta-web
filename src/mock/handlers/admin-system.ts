@@ -1129,18 +1129,6 @@ const SETTINGS_SPEC: Record<string, Spec> = {
     options: ['JOD', 'USD', 'SAR', 'EGP'],
     hint: { ar: 'ما يرى به الزائر الجديد الأسعار ويدفع، حتى يختار عملته من رأس المتجر', en: 'What a new visitor sees prices and pays in, until they pick a currency' },
   },
-  transfer_window_hours: {
-    label: { ar: 'مهلة التحويل', en: 'Transfer window' },
-    kind: 'int',
-    min: 6,
-    max: 168,
-    unit: HOUR,
-    financial: { ar: 'القطع محجوزة للمشتري طوال المهلة، وبعدها يُلغى الطلب. تسري على الطلبات الجديدة وحدها.', en: 'Items stay reserved for the buyer during the window; after it the order is canceled. Applies to new orders only.' },
-  },
-  transfer_beneficiary: { label: { ar: 'اسم المستفيد', en: 'Beneficiary name' }, kind: 'text', maxLength: 120, hint: { ar: 'كما يظهر للمحوِّل في تطبيق بنكه', en: 'As the sender sees it in their banking app' } },
-  transfer_cliq_alias: { label: { ar: 'الاسم المستعار على كليك', en: 'CliQ alias' }, kind: 'text', maxLength: 40, hint: { ar: 'حروف لاتينية وأرقام، كما سجّلته في بنكك', en: 'Latin letters and digits, as registered with your bank' } },
-  transfer_iban: { label: { ar: 'رقم الحساب الدولي (IBAN)', en: 'IBAN' }, kind: 'text', maxLength: 42, hint: { ar: 'يبدأ برمز البلد، مثل JO94…', en: 'Starts with the country code, e.g. JO94…' } },
-  transfer_bank: { label: { ar: 'البنك', en: 'Bank' }, kind: 'text', maxLength: 80 },
 };
 
 function settingRow(key: string, req: MockRequest) {
@@ -1228,7 +1216,7 @@ const PERMISSION_LIST: { code: string; labelAr: string; hint: string }[] = [
   { code: 'orders.manage', labelAr: 'الطلبات', hint: 'البحث في الطلبات والتدخّل في المرتجعات المتعثّرة' },
   { code: 'orders.cancel', labelAr: 'إلغاء الطلبات', hint: 'إلغاء طلب قبل شحنه مع ردّ المبلغ للمشتري' },
   { code: 'disputes.resolve', labelAr: 'حسم النزاعات', hint: 'قرار نهائي في نزاع مصعَّد' },
-  { code: 'payouts.approve', labelAr: 'السحوبات والتحويلات', hint: 'سحوبات البائعين، وتأكيد وصول تحويلات المشترين، وتسجيل ردّ المبالغ لهم — يحرّك مالاً' },
+  { code: 'payouts.approve', labelAr: 'السحوبات', hint: 'سحوبات البائعين — اعتمادها وتسجيلها يحرّك مالاً' },
   { code: 'commissions.edit', labelAr: 'العمولات', hint: 'تغيير النسب — تسري على الطلبات الجديدة وحدها' },
   { code: 'coupons.manage', labelAr: 'الكوبونات', hint: 'عرض كوبونات المتاجر وإيقافها' },
   { code: 'content.manage', labelAr: 'المحتوى والإشعارات', hint: 'الصفحات والبانرات والمميَّز وقوالب الإشعارات ومراجعات المنتجات' },
@@ -1364,8 +1352,8 @@ function report(days: number) {
   const usdOf = (minor: number, digits: number, rate: number) => ((minor / 10 ** digits) / rate).toFixed(2);
   return {
     sales: [
-      { currency: 'JOD', orders: jod.orders, grossMinorUnits: String(jod.gross), refundedMinorUnits: String(jod.refunded), averageOrderMinorUnits: avg(jod.gross, jod.orders), fxSpreadMinorUnits: String(jod.spread) },
-      { currency: 'USD', orders: usd.orders, grossMinorUnits: String(usd.gross), refundedMinorUnits: String(usd.refunded), averageOrderMinorUnits: avg(usd.gross, usd.orders), fxSpreadMinorUnits: String(usd.spread) },
+      { currency: 'JOD', orders: jod.orders, grossMinorUnits: String(jod.gross), refundedMinorUnits: String(jod.refunded), refundPendingMinorUnits: String(Math.round(jod.refunded * 0.1)), averageOrderMinorUnits: avg(jod.gross, jod.orders), fxSpreadMinorUnits: String(jod.spread) },
+      { currency: 'USD', orders: usd.orders, grossMinorUnits: String(usd.gross), refundedMinorUnits: String(usd.refunded), refundPendingMinorUnits: String(Math.round(usd.refunded * 0.1)), averageOrderMinorUnits: avg(usd.gross, usd.orders), fxSpreadMinorUnits: String(usd.spread) },
     ],
     ledger: [
       { currency: 'JOD', ...ledger(jod.gross, jod.refunded, 0.1) },
@@ -1417,4 +1405,45 @@ get('/admin/reports/financial.xlsx', (req) => {
 get('/admin/reports/financial.pdf', (req) => {
   const out = reportCsv(req);
   return out.status === 200 ? textFile(String(out.body), 'text/plain;charset=utf-8') : out;
+});
+
+// ——— سجل إرسال الإشعارات ———
+
+const LOG_CODES = ['order_placed', 'order_shipped', 'payout_paid', 'return_requested', 'email_verification', 'low_stock'];
+const LOG_STATUSES = ['sent', 'sent', 'sent', 'queued', 'sent', 'failed', 'sent', 'skipped'];
+const LOG_CHANNELS = ['email', 'in_app', 'push'];
+
+get('/admin/notifications/log', (req) => {
+  const status = req.query.get('status');
+  const channel = req.query.get('channel');
+  const rows = Array.from({ length: 64 }, (_, i) => {
+    const at = new Date(now() - (i + 1) * 47 * 60_000).toISOString();
+    const st = LOG_STATUSES[i % LOG_STATUSES.length]!;
+    return {
+      id: `log-${i + 1}`,
+      channel: LOG_CHANNELS[i % LOG_CHANNELS.length]!,
+      templateCode: LOG_CODES[i % LOG_CODES.length]!,
+      status: st,
+      error: st === 'failed' ? 'mailbox unavailable' : null,
+      recipient: `${'abcdefgh'[i % 8]}***@mail.demo`,
+      subject: null,
+      createdAt: at,
+      sentAt: st === 'sent' ? at : null,
+      attempts: st === 'failed' ? 3 : 1,
+    };
+  }).filter((r) => (!status || r.status === status) && (!channel || r.channel === channel));
+  return { ...paginate(rows, req, 20), recipientsMasked: true };
+});
+
+// ——— فهرس البحث (شكلي) ———
+
+let rebuiltAt: string | null = null;
+const indexStatus = () => {
+  const visible = db().products.filter(isPublic).length;
+  return { up: true, documents: visible, visible, healthy: true, rebuilding: false, pendingRetries: 0, lastSyncAt: nowIso(), lastRebuild: rebuiltAt ? { at: rebuiltAt, indexed: visible, error: null } : null };
+};
+get('/admin/search/status', indexStatus);
+post('/admin/search/reindex', () => {
+  rebuiltAt = nowIso();
+  return indexStatus();
 });

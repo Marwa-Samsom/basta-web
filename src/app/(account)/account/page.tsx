@@ -11,6 +11,7 @@ import { api, session as tokens } from '@/lib/api';
 import { SecurityPanel, SessionsPanel, type Profile } from '@/components/account-security';
 import { useReturnTick } from '@/lib/fresh';
 import { useFieldErrors } from '@/lib/field-errors';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type Tab = 'profile' | 'security' | 'sessions';
 const TABS: { id: Tab; label: string; en: string }[] = [
@@ -31,6 +32,8 @@ function ProfilePanel({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
   // الاسم القصير والجوال بغير الصيغة الدولية تحت خانتيهما (1 ديسمبر 2026)
   const fe = useFieldErrors<'fullName' | 'phone'>();
   const dirty = name.trim() !== profile.fullName || phone.trim() !== (profile.phone ?? '');
+  // زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحو ما لم يُحفظ (10 ديسمبر 2026)
+  useUnsavedCheck(() => dirty);
   const verified = profile.emailVerifiedAt !== null;
 
   async function save(event: React.FormEvent): Promise<void> {

@@ -275,7 +275,9 @@ export function NotificationsInbox({
         )}
         {inbox.nextCursor || batches.length > 0 ? (
           <div className="list-more">
-            <span className="list-more__count num">{t(`${shown.length} من ${total}`, `${shown.length} of ${total}`)}</span>
+            <span className="list-more__count">
+              <span className="num">{shown.length}</span> {t('من', 'of')} <span className="num">{total}</span>
+            </span>
             {batches.length > 0 ? (
               <button type="button" className="btn btn--ghost btn--sm" disabled={loadingMore} onClick={less}>
                 {t('السابق', 'Previous')}

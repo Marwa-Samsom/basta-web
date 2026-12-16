@@ -11,6 +11,7 @@ import { useReturnTick } from '@/lib/fresh';
 import { useFieldErrors } from '@/lib/field-errors';
 import type { Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
+import { useUnsavedCheck } from '@/lib/unsaved';
 import { MIN_PASSWORD, NewPasswordField } from '@/app/reset/new-password-field';
 
 /**
@@ -102,6 +103,8 @@ export function SecurityPanel({
   // «الحالية غير صحيحة» تحت الحالية، و«مختلفة عن الحالية» تحت الجديدة (1 ديسمبر 2026)
   const fe = useFieldErrors<'currentPassword' | 'newPassword'>();
   const ready = current.length > 0 && next.length >= MIN_PASSWORD;
+  // كلمة مرور بدأت كتابتها يسأل عنها زرّا اللغة والعملة (10 ديسمبر 2026)؛ النجاح يفرّغ الخانتين فلا يُسأل
+  useUnsavedCheck(() => current !== '' || next !== '');
 
   async function change(event: React.FormEvent): Promise<void> {
     event.preventDefault();

@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, ClearableInput, EmptyState, Field, MoreButton, PageHead } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
 import { useAdminList } from '@/lib/admin';
-import { minorUnitDigits } from '@/lib/money';
+import { minorUnitDigits, parseAmount } from '@/lib/money';
 import { money, when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
 import { useReturnTick } from '@/lib/fresh';
@@ -18,6 +18,8 @@ interface WalletView {
   pendingMinorUnits: string;
   availableMinorUnits: string;
   withdrawnMinorUnits: string;
+  reservedPayoutMinorUnits: string;
+  bankStatus: 'ready' | 'missing' | 'pending_verification' | 'needs_default';
   nextReleaseAt: string | null;
   canWithdraw: boolean;
   /** حدّ السحب الأدنى بعملة المحفظة — ما تحته يتراكم حتى يتجاوزه */
@@ -56,16 +58,31 @@ const STEPS: { key: string; label: string; en: string }[] = [
   { key: 'paid', label: 'تمّ التحويل', en: 'Transfer complete' },
 ];
 
-/** «12.5» ← 12500 بخانات العملة، بلا عدد عشري في الطريق (ADR-001) */
-function toMinor(input: string, currency: string): string | null {
-  const digits = minorUnitDigits(currency);
-  const m = input.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^(\d+)(?:[.,](\d+))?$/);
-  if (!m) return null;
-  const frac = (m[2] ?? '').slice(0, digits).padEnd(digits, '0');
-  if ((m[2] ?? '').length > digits) return null;
-  const v = BigInt(m[1]!) * 10n ** BigInt(digits) + BigInt(frac || '0');
-  return v > 0n ? v.toString() : null;
+/**
+ * المبلغ بالوحدات الصغرى أو سبب رفضه تحت خانته — بقاعدة الخادم نفسها (parseAmount في lib/money)،
+ * 10 ديسمبر 2026: كانت الفاصلة هنا كسراً فـ«1,500» تُقرأ 1.500 والمحرّر والخادم يقرآنها ألفاً وخمسمئة.
+ * الفاصلة للآلاف وحدها، و«٫» العربية كسر، والأرقام الهندية تُقبل.
+ */
+function withdrawAmount(input: string, currency: string, t: (ar: string, en: string) => string): { minor: string } | { error: string } {
+  const parsed = parseAmount(input, currency);
+  if (!parsed.ok) {
+    if (parsed.error === 'comma') return { error: t('الفاصلة تفصل الآلاف فقط — اكتب الكسر بنقطة، مثل 12.50.', 'Commas only separate thousands — write decimals with a dot, e.g. 12.50.') };
+    if (parsed.error === 'max') return { error: t('أقصى مبلغ 9,999,999.', 'The maximum amount is 9,999,999.') };
+    if (parsed.error === 'decimals') {
+      const d = minorUnitDigits(currency);
+      return { error: t(`${currency} يقبل ${d} خانة عشرية على الأكثر.`, `${currency} allows at most ${d} decimal places.`) };
+    }
+    return { error: t('اكتب مبلغاً صحيحاً.', 'Enter a valid amount.') };
+  }
+  if (parsed.minor <= 0n) return { error: t('اكتب مبلغاً صحيحاً.', 'Enter a valid amount.') };
+  return { minor: parsed.minor.toString() };
 }
+
+/** مفتاح عدم التكرار لطلب سحب — صيغة الخادم [A-Za-z0-9_-]{16,80} */
+const newPayoutKey = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `p${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 
 /**
  * VD-18 المحفظة · VD-20 طلب السحب · VD-21 سجل السحوبات.
@@ -87,6 +104,21 @@ export default function FinancePage() {
   const fe = useFieldErrors<`amount-${string}`>();
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  /**
+   * مفتاح عدم التكرار لكل عملة ومبلغ (10 ديسمبر 2026): إعادة الطلب نفسه بعد خطأ شبكة أو 502 ترسل
+   * المفتاح نفسه فيعيد الخادم الطلب الأول بدل أن يُنشئ ثانياً ويخصم مرتين. مبلغ آخر = طلب آخر بمفتاح جديد
+   */
+  const payoutKeys = useRef<Record<string, { minor: string; key: string }>>({});
+
+  /**
+   * تحديث المحافظ في الخلفية (الرجوع، أو بعد طلب سحب) والمحافظ على الشاشة — 10 ديسمبر 2026: فشله
+   * تنبيه صغير يزول بأول نجاح، لا شريط `error` يبقى؛ وخانة المبلغ تبقى بما كُتب فيها.
+   */
+  const [stale, setStale] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = wallets !== null;
+  }, [wallets]);
 
   const returned = useReturnTick();
   useEffect(() => {
@@ -94,9 +126,13 @@ export default function FinancePage() {
     void (async () => {
       try {
         const w = await api<WalletView[]>('/vendor/finance/wallets');
-        if (alive) setWallets(w);
+        if (!alive) return;
+        setWallets(w);
+        setStale(null);
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (!alive) return;
+        if (shown.current) setStale((e as Error).message);
+        else setError((e as Error).message);
       }
     })();
     return () => {
@@ -105,17 +141,26 @@ export default function FinancePage() {
   }, [version, returned]);
 
   const withdraw = async (w: WalletView) => {
-    const minor = toMinor(amount[w.currency] ?? '', w.currency);
-    if (!minor) {
+    const read = withdrawAmount(amount[w.currency] ?? '', w.currency, t);
+    if ('error' in read) {
       setError(null);
-      fe.replace({ [`amount-${w.currency}`]: t('اكتب مبلغاً صحيحاً.', 'Enter a valid amount.') });
+      fe.replace({ [`amount-${w.currency}`]: read.error });
       fe.focusFirst();
       return;
     }
+    const minor = read.minor;
+    const prior = payoutKeys.current[w.currency];
+    const key = prior && prior.minor === minor ? prior.key : newPayoutKey();
+    payoutKeys.current[w.currency] = { minor, key };
     fe.reset();
     setBusy(true);
     try {
-      await api('/vendor/finance/payouts', { method: 'POST', body: { currency: w.currency, amountMinorUnits: minor } });
+      await api('/vendor/finance/payouts', {
+        method: 'POST',
+        body: { currency: w.currency, amountMinorUnits: minor },
+        headers: { 'idempotency-key': key },
+      });
+      delete payoutKeys.current[w.currency];
       // «ر.س.» و«د.أ.» تنتهيان بنقطتهما (وبعدها علامة اتجاه): نقطة الجملة بعدها كانت «ر.س..» (VOPS-079)
       const asked = money(minor, w.currency, locale);
       const stop = /\.[\u200e\u200f\u061c]*$/.test(asked) ? '' : '.';
@@ -162,7 +207,13 @@ export default function FinancePage() {
   }
 
   const multi = wallets.length > 1;
-  const withdrawable = wallets.filter((w) => BigInt(w.availableMinorUnits) >= 0n && w.canWithdraw);
+  const withdrawable = wallets.filter((w) => w.canWithdraw && w.bankStatus === 'ready');
+  const bankStatus = wallets[0]?.bankStatus;
+  const bankMessages = {
+    missing: t('أضف حساباً بنكياً قبل السحب.', 'Add a bank account before requesting a payout.'),
+    pending_verification: t('حسابك البنكي بانتظار توثيق فريق بسطة.', 'Your bank account is awaiting verification by Basta.'),
+    needs_default: t('عيّن حساباً بنكياً موثّقاً كافتراضي قبل السحب.', 'Set a verified bank account as the default before requesting a payout.'),
+  };
 
   return (
     <div className="vm-page">
@@ -185,6 +236,9 @@ export default function FinancePage() {
       />
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {stale && !error ? (
+        <Alert tone="warning">{t(`تعذّر تحديث الأرصدة — المعروض آخر ما وصل. ${stale}`, `Couldn't refresh your balances — showing the last loaded figures. ${stale}`)}</Alert>
+      ) : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
 
       {wallets.length === 0 ? (
@@ -194,6 +248,13 @@ export default function FinancePage() {
             'Your first paid order opens your wallet in your shop’s currency, and your earnings show here after your first sale.',
           )}
         </EmptyState>
+      ) : null}
+
+      {bankStatus && bankStatus !== 'ready' ? (
+        <Alert tone="warning">
+          {bankMessages[bankStatus]}{' '}
+          <Link href="/vendor/settings?tab=banks">{t('الحسابات البنكية', 'Bank accounts')}</Link>
+        </Alert>
       ) : null}
 
       {wallets.map((w) => {
@@ -250,8 +311,16 @@ export default function FinancePage() {
                   <Icon name="check-circle" size={15} />
                   {t('مسحوب', 'Withdrawn')}
                 </span>
-                <span className="stat__value money">{money(w.withdrawnMinorUnits, w.currency, locale)}</span>
-                <span className="stat__note">{t('مجموع السحوبات', 'Total payouts')}</span>
+                <span className="stat__value money">{money(BigInt(w.withdrawnMinorUnits) - BigInt(w.reservedPayoutMinorUnits), w.currency, locale)}</span>
+                <span className="stat__note">{t('التحويلات المكتملة', 'Completed transfers')}</span>
+              </div>
+              <div className="stat stat--money">
+                <span className="stat__label">
+                  <Icon name="clock" size={15} />
+                  {t('محجوز لطلبات السحب', 'Reserved for payouts')}
+                </span>
+                <span className="stat__value money">{money(w.reservedPayoutMinorUnits, w.currency, locale)}</span>
+                <span className="stat__note">{t('بانتظار المراجعة أو التحويل', 'Awaiting review or transfer')}</span>
               </div>
             </div>
           </section>
@@ -269,9 +338,9 @@ export default function FinancePage() {
                 const digits = minorUnitDigits(w.currency);
                 // الحدّ الأدنى ظاهر قبل الطلب: المتاح تحته لا يُطلب، والمكتوب تحته يُقال بجانبه
                 const minimum = BigInt(w.minPayoutMinorUnits);
-                const asked = toMinor(amount[w.currency] ?? '', w.currency);
+                const read = withdrawAmount(amount[w.currency] ?? '', w.currency, t);
                 const short = BigInt(w.availableMinorUnits) < minimum;
-                const below = asked !== null && BigInt(asked) < minimum;
+                const below = 'minor' in read && BigInt(read.minor) < minimum;
                 return (
                   <section key={w.currency} className="card vm-withdraw">
                     <h2 className="vm-card-title">

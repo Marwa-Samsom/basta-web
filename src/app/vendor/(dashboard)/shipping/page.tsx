@@ -8,7 +8,7 @@ import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useFieldErrors, type FieldErrorsApi } from '@/lib/field-errors';
-import { minorUnitDigits } from '@/lib/money';
+import { minorUnitDigits, toMinor as parseMinor } from '@/lib/money';
 import { money } from '@/lib/orders';
 import { COUNTRIES } from '@/lib/vendor';
 import { regionName, samePlace } from '@/lib/places';
@@ -16,6 +16,7 @@ import { RegionSelect } from '@/components/region-select';
 import { useLocale, useT } from '@/components/locale';
 import { nameIn, type Locale, type Translate } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type Method = 'flat' | 'by_weight' | 'free_over';
 
@@ -92,15 +93,9 @@ function pendingRow(row: CoverRow, regions: Region[]): Region | null {
 
 /** «12.5» ← 1250 بخانات العملة، والصفر مقبول (شحن مجاني). بلا عدد عشري في الطريق (ADR-001) */
 function toMinor(input: string, currency: string): string | null {
-  const digits = minorUnitDigits(currency);
-  const m = input
-    .trim()
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .match(/^(\d{1,12})(?:[.,٫](\d+))?$/);
-  if (!m) return null;
-  if ((m[2] ?? '').length > digits) return null;
-  const frac = (m[2] ?? '').padEnd(digits, '0');
-  return (BigInt(m[1]!) * 10n ** BigInt(digits) + BigInt(frac || '0')).toString();
+  // قاعدة الخادم من lib/money (10 ديسمبر 2026): الفاصلة للآلاف وحدها، و«٫» كسر، وسبع خانات صحيحة
+  const v = parseMinor(input, currency);
+  return v !== null && v >= 0n ? v.toString() : null;
 }
 
 function fromMinor(minor: string | null, currency: string): string {
@@ -140,6 +135,18 @@ const draftOf = (r: Rate, currency: string): RateDraft => ({
  * المسوّدة ← جسم الطلب. الحقل الذي لا تقرؤه الطريقة يُرسل null صراحةً: الخادم
  * يرفض سعر كيلو على «ثابت» مثلاً، والتبديل بين الطرق يمسح ما لا يخصّ الجديدة.
  */
+/**
+ * المسوّدة كما تُحفظ — للمقارنة بالمحفوظ (10 ديسمبر 2026): «5» و«5.000» سعر واحد، فتُقارن أجسام الطلب
+ * بالوحدة الصغرى لا النصوص. ما لا يُقرأ بعد (خانة ناقصة) يُقارن كما كُتب
+ */
+const sameRate = (a: RateDraft, b: RateDraft, currency: string, t: Translate): boolean => {
+  const norm = (d: RateDraft) => {
+    const out = bodyOf(d, currency, t);
+    return JSON.stringify('error' in out ? d : out.body);
+  };
+  return norm(a) === norm(b);
+};
+
 /** خانات التسعيرة التي يقع عليها الخطأ */
 type RateKey = 'method' | 'price' | 'perKg' | 'freeOver' | 'minDays' | 'maxDays';
 
@@ -356,6 +363,9 @@ function RateCard({
   // خطأ كل خانة تحتها بإطار أحمر، وسطر البطاقة لما لا يخصّ خانة (1 ديسمبر 2026)
   const fe = useFieldErrors<RateKey>();
   const root = useRef<HTMLDivElement>(null);
+  // تسعيرة عُدّلت ولم تُحفظ يسأل عنها زرّا اللغة والعملة (10 ديسمبر 2026). الحفظ يغيّر مفتاح البطاقة
+  // (السعر والطريقة) فتُبنى من المحفوظ، وما لا يغيّره يطابق المحفوظ بالمقارنة نفسها
+  useUnsavedCheck(() => !sameRate(draft, rate ? draftOf(rate, currency) : emptyDraft(), currency, t));
 
   const save = async () => {
     const out = bodyOf(draft, currency, t);
@@ -546,6 +556,14 @@ function ZoneEditor({
   const rateFe = useFieldErrors<RateKey>();
   // أي تغيّر في المنطقة — من هذه البطاقات أو من مفتاحها في القائمة — يُسقط أخطاء التسعيرات القديمة
   const revision = useMemo(() => JSON.stringify(zone), [zone]);
+  // ما لم يُحفظ في المنطقة (10 ديسمبر 2026): الاسمان والتغطية مقابل المنطقة كما وصلت آخر مرة، وصفّ إضافة
+  // مختار لم يُضف، وتسعيرة المنطقة الجديدة. الرجوع إلى الصفحة يحدّث zone ولا يمسّ هذه الحالة
+  useUnsavedCheck(() => {
+    const places = (list: readonly Region[]) => list.map(keyOf).sort().join(',');
+    if (pendingRow(cover, regions)) return true;
+    if (!zone) return name.trim() !== '' || nameEn.trim() !== '' || regions.length > 0 || !sameRate(draft, emptyDraft(), currency, t);
+    return name !== zone.nameAr || nameEn !== (zone.nameEn ?? '') || places(regions) !== places(zone.regions);
+  });
 
   /** `fielded`: أخطاء الحفظ على خاناتها، والباقي وحده للشريط */
   const run = async <T,>(fn: () => Promise<T>, fielded = false): Promise<T | null> => {

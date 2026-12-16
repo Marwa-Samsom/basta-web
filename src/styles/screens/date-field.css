@@ -87,3 +87,12 @@
 @media (pointer: coarse), (max-width: 480px) {
   .date-pop__head .icon-btn--sm { inline-size: 40px; block-size: 40px; }
 }
+/* Safari يقرّب الصفحة عند التركيز على خانة أصغر من 16: قائمتا الساعة والدقيقة ترثان 15.4 (9 ديسمبر 2026) */
+@media (pointer: coarse), (max-width: 640px) {
+  .date-pop__hm select { font-size: 16px; }
+}
+/* أيام التقويم 40 فأكثر على 320 (كانت 35.7): الورقة أقرب إلى حافّتي الشاشة وحشوتها أضيق، والأيام بلا فراغ بينها */
+@media (max-width: 400px) {
+  .date-pop { inset-inline: var(--space-2); padding: var(--space-2); }
+  .date-pop__grid { gap: 0; }
+}

@@ -22,7 +22,7 @@
   gap: var(--space-3);
   align-items: start;
 }
-.vcp-form__row:last-child { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.vcp-form__row:last-child { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 .vcp-form .date-field { display: block; min-inline-size: 0; }
 
 .vcp-actions,

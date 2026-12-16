@@ -393,3 +393,36 @@
   .vx-note__meta { flex: 0 1 auto; min-width: 0; }
   .vx-note__time { white-space: normal; }
 }
+
+/* الجوال — جولة 9 ديسمبر 2026: تاريخ المحور كاملاً لا «10/1»، ولمس العمود يكتب قيمته */
+.vx-bar { grid-template-columns: minmax(0, 1fr); }
+.vx-bar[data-picked] .vx-bar__fill { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.vx-chart__pick { margin: 0; font-size: var(--text-sm); color: var(--text-body); }
+.vx-chart__pick .money { font-weight: var(--weight-semi); }
+@media (max-width: 640px) {
+  /* التاريخ أعرض من عموده: يتخطّاه إلى جاره المخفي تاريخه بدل أن يُقصّ بصمت. الأول والأخير يلتصقان
+     بطرف الرسم فلا يقصّهما ‎overflow: hidden‎. فوق 10 أعمدة تاريخ كل ثالث عمود (14 عموداً في 250 بكسل) */
+  .vx-bar__label { overflow: visible; max-inline-size: none; }
+  .vx-chart .vx-bar:first-child .vx-bar__label { justify-self: start; }
+  .vx-chart .vx-bar:last-child .vx-bar__label { justify-self: end; }
+  .vx-chart:has(> .vx-bar:nth-child(11)) .vx-bar .vx-bar__label { visibility: hidden; }
+  .vx-chart:has(> .vx-bar:nth-child(11)) .vx-bar:nth-child(3n + 1) .vx-bar__label { visibility: visible; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .vx-bar { cursor: pointer; }
+  .vx-range .seg__opt { min-height: 40px; }
+}
+/* Safari يقرّب الصفحة عند التركيز على خانة أصغر من 16: مبالغ الشحن 15.4 */
+@media (pointer: coarse), (max-width: 640px) {
+  .vx-amount input,
+  .vx-range__dates input { font-size: 16px; }
+  .vx-range__dates input { block-size: 40px; }
+}
+/* مسح الجوال (9 ديسمبر 2026): رقائق التصفية 30، ومفتاح التشغيل 23 (مساحة لمسه بـ ‎::before‎ — ‎::after‎ مقبضه)،
+   و«✕» إزالة منطقة من التغطية 18 (مساحة لمسه 40 بـ ‎::after‎ وشكله كما هو) */
+@media (pointer: coarse), (max-width: 640px) {
+  .vx-pill { min-block-size: 40px; }
+  .vx-switch::before { content: ''; position: absolute; inset: -9px 0; }
+  .vx-chip-x { position: relative; }
+  .vx-chip-x::after { content: ''; position: absolute; inset: -11px; }
+}

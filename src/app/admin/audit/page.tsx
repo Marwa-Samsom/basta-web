@@ -41,6 +41,7 @@ const ENTITY_LABELS: Record<string, string> = {
   VendorBankAccount: 'حساب بنكي لمتجر',
   PayoutRequest: 'طلب سحب',
   Product: 'منتج',
+  SearchIndex: 'فهرس البحث',
   Attribute: 'خصيصة',
   Review: 'تقييم',
   Coupon: 'كوبون',
@@ -68,6 +69,7 @@ const ENTITY_LABELS_EN: Record<string, string> = {
   VendorBankAccount: 'Shop bank account',
   PayoutRequest: 'Payout request',
   Product: 'Product',
+  SearchIndex: 'Search index',
   Attribute: 'Attribute',
   Review: 'Review',
   Coupon: 'Coupon',
@@ -108,6 +110,11 @@ const ACTION_LABELS: Record<string, string> = {
   'attribute.value_update': 'تصحيح قيمة خصيصة',
   'auth.login': 'دخول',
   'auth.login_failed': 'محاولة دخول فاشلة',
+  // حدود الحساب نفسه (10 ديسمبر 2026)
+  'auth.account_locked': 'قُفل الدخول بعد محاولات خاطئة',
+  'auth.login_locked': 'دخول مرفوض والحساب مقفول',
+  'auth.otp_locked': 'أُوقفت رموز الحساب يوماً',
+  'user.register_existing': 'تسجيل ببريد له حساب',
   'auth.logout_all': 'خروج من كل الأجهزة',
   'auth.password_change_failed': 'محاولة فاشلة لتغيير كلمة المرور',
   'auth.password_changed': 'تغيير كلمة المرور',
@@ -151,12 +158,17 @@ const ACTION_LABELS: Record<string, string> = {
   'popup.update': 'تعديل نافذة إعلانية',
   'payment.late_capture': 'تحصيل دفعة متأخر',
   'payment.late_capture_refunded': 'ردّ دفعة حُصّلت متأخرة',
+  // أُلغي الدفع بالتحويل (10 ديسمبر 2026) — لا يُكتب هذا الإجراء بعد اليوم، واسمه باقٍ لتُقرأ صفوف السجل القديمة
   'payment.transfer_confirmed': 'تأكيد استلام تحويل',
   'payout.approve': 'اعتماد طلب سحب',
   'payout.paid': 'صرف طلب سحب',
   'payout.reject': 'رفض طلب سحب',
   'payout.request': 'طلب سحب',
+  'payout.bank_viewed': 'عرض تفاصيل التحويل الكاملة لطلب سحب',
   'product.reject': 'إيقاف منتج',
+  'product.republish_after_reject': 'إعادة نشر منتج موقوف بعد تعديله',
+  'search.reindex': 'إعادة بناء فهرس البحث',
+  // أُلغي الدفع بالتحويل (10 ديسمبر 2026) — لا يُكتب هذا الإجراء بعد اليوم، واسمه باقٍ لتُقرأ صفوف السجل القديمة
   'refund.transfer_recorded': 'تسجيل تحويل استرداد',
   'review.published': 'نشر تقييم',
   'review.rejected': 'إخفاء تقييم',
@@ -203,6 +215,10 @@ const ACTION_LABELS_EN: Record<string, string> = {
   'attribute.value_update': 'Attribute value corrected',
   'auth.login': 'Sign-in',
   'auth.login_failed': 'Failed sign-in attempt',
+  'auth.account_locked': 'Sign-in locked after wrong attempts',
+  'auth.login_locked': 'Sign-in refused while locked',
+  'auth.otp_locked': 'Account codes paused for a day',
+  'user.register_existing': 'Sign-up with an email that has an account',
   'auth.logout_all': 'Signed out of all devices',
   'auth.password_change_failed': 'Failed password change attempt',
   'auth.password_changed': 'Password changed',
@@ -246,12 +262,17 @@ const ACTION_LABELS_EN: Record<string, string> = {
   'popup.update': 'Popup edited',
   'payment.late_capture': 'Late payment capture',
   'payment.late_capture_refunded': 'Late-captured payment refunded',
+  // أُلغي الدفع بالتحويل (10 ديسمبر 2026) — لا يُكتب هذا الإجراء بعد اليوم، واسمه باقٍ لتُقرأ صفوف السجل القديمة
   'payment.transfer_confirmed': 'Transfer receipt confirmed',
   'payout.approve': 'Payout request approved',
   'payout.paid': 'Payout request paid',
   'payout.reject': 'Payout request rejected',
   'payout.request': 'Payout requested',
+  'payout.bank_viewed': 'Full transfer details viewed',
   'product.reject': 'Product stopped',
+  'product.republish_after_reject': 'Stopped product edited and republished',
+  'search.reindex': 'Search index rebuilt',
+  // أُلغي الدفع بالتحويل (10 ديسمبر 2026) — لا يُكتب هذا الإجراء بعد اليوم، واسمه باقٍ لتُقرأ صفوف السجل القديمة
   'refund.transfer_recorded': 'Refund transfer recorded',
   'review.published': 'Review published',
   'review.rejected': 'Review hidden',
@@ -411,7 +432,7 @@ function AuditInner() {
                     <td className="ac2-muted-cell">{when(e.createdAt, locale)}</td>
                     <td data-label={t('المنفّذ', 'Actor')}>
                       <span className="ac2-cell">
-                        <span className="ac2-cell__main">{e.actor?.fullName ?? (e.actorRole ? roleLabel[e.actorRole] : t('النظام', 'System'))}</span>
+                        <span className="ac2-cell__main">{e.actor?.fullName ? <span data-ugc>{e.actor.fullName}</span> : e.actorRole ? roleLabel[e.actorRole] : t('النظام', 'System')}</span>
                         {e.actor?.email ? <span className="ac2-cell__sub num">{e.actor.email}</span> : null}
                       </span>
                     </td>

@@ -12,16 +12,19 @@ import { useAdminList } from '@/lib/admin';
 import { num } from '@/lib/catalog';
 import { counted, VARIANTS, type Counted } from '@/lib/arabic-count';
 import { useLocale, useT } from '@/components/locale';
-import { formatDate } from '@/lib/i18n';
+import { formatDate, textIn, type Locale } from '@/lib/i18n';
 import { useFieldErrors } from '@/lib/field-errors';
 
 interface Row {
   productId: string;
   productNameAr: string;
+  productNameEn?: string | null;
   thumbnail: string | null;
   variantId: string;
   /** قيم خيارات المتغيّر — «أحمر · M»، وفارغ للمنتج البسيط */
   variant: string;
+  /** القيم نفسها بالإنجليزية حيث كُتبت (9 ديسمبر 2026) */
+  variantEn?: string;
   sku: string;
   onHand: number;
   reserved: number;
@@ -30,6 +33,10 @@ interface Row {
   /** علامة المخزون نفسها التي يُنبَّه بها البائع — الموجود بلغ حدّ التنبيه */
   isLow: boolean;
 }
+
+/** اسم المنتج وقيم المتغيّر بلغة الموقع — الإنجليزي حيث كتبه البائع، وإلا العربي */
+const rowName = (locale: Locale, r: Row): string => textIn(locale, r.productNameAr, r.productNameEn);
+const rowVariant = (locale: Locale, r: Row): string => textIn(locale, r.variant, r.variantEn);
 
 type Filter = 'all' | 'low' | 'out';
 
@@ -206,7 +213,7 @@ export default function InventoryPage() {
                             <ProductThumb src={r.thumbnail} size="sm" />
                             <span className="vp-prod__text">
                               <Link className="vp-prod__name" href={`/vendor/products/${r.productId}`}>
-                                {r.productNameAr}
+                                {rowName(locale, r)}
                               </Link>
                               {out ? (
                                 <span className="badge badge--danger">{t('نفد', 'Out of stock')}</span>
@@ -216,7 +223,7 @@ export default function InventoryPage() {
                             </span>
                           </span>
                         </td>
-                        <td data-label={t('المتغيّر', 'Variant')}>{r.variant || '—'}</td>
+                        <td data-label={t('المتغيّر', 'Variant')}>{rowVariant(locale, r) || '—'}</td>
                         <td className="num" data-label="SKU">
                           {r.sku}
                         </td>
@@ -338,8 +345,8 @@ function HistoryDialog({ row, onClose }: { row: Row; onClose: () => void }) {
           <span className="vp-dialog__heading">
             <h2 id={titleId}>{t('سجلّ الحركات', 'Stock history')}</h2>
             <span className="vp-dialog__sub">
-              {row.productNameAr}
-              {row.variant ? ` — ${row.variant}` : ''} · <span className="num">{row.sku}</span>
+              {rowName(locale, row)}
+              {row.variant ? ` — ${rowVariant(locale, row)}` : ''} · <span className="num">{row.sku}</span>
             </span>
           </span>
           <button type="button" className="icon-btn icon-btn--sm" aria-label={t('إغلاق', 'Close')} onClick={onClose}>
@@ -367,7 +374,11 @@ function HistoryDialog({ row, onClose }: { row: Row; onClose: () => void }) {
                       <time className="vp-move__when" dateTime={m.createdAt}>
                         {formatDate(locale, m.createdAt, 'dateTime')}
                       </time>
-                      {m.note ? <span className="vp-move__note">{m.note}</span> : null}
+                      {m.note ? (
+                        <span className="vp-move__note" data-ugc>
+                          {m.note}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="vp-move__balance">
                       <span className="vp-move__label">{t('الموجود بعدها', 'On hand after')}</span>
@@ -483,8 +494,8 @@ function AdjustDialog({
           <span className="vp-dialog__heading">
             <h2 id={titleId}>{t('عدّل المخزون', 'Edit stock')}</h2>
             <span className="vp-dialog__sub">
-              {row.productNameAr}
-              {row.variant ? ` — ${row.variant}` : ''} · <span className="num">{row.sku}</span>
+              {rowName(locale, row)}
+              {row.variant ? ` — ${rowVariant(locale, row)}` : ''} · <span className="num">{row.sku}</span>
             </span>
           </span>
           <button type="button" className="icon-btn icon-btn--sm" aria-label={t('إغلاق', 'Close')} onClick={onClose}>

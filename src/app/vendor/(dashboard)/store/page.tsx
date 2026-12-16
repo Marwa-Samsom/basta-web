@@ -9,6 +9,7 @@ import { useOnboarding, type Onboarding } from '@/lib/vendor';
 import { useLocale, useT } from '@/components/locale';
 import { ImageCropDialog, type CropKind } from '@/components/image-crop';
 import { nameIn, textIn, type Translate } from '@/lib/i18n';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 const MAX = 2000;
 /** حدود الخادم نفسها (vendors/infrastructure/store-images) — تُفحص هنا قبل القصّ لا بدلاً منه */
@@ -58,6 +59,9 @@ export default function StorePage() {
     shippingPolicyEn: data?.shippingPolicyEn ?? '',
     returnPolicyEn: data?.returnPolicyEn ?? '',
   };
+  // ما كُتب ولم يُحفظ يسأل عنه زرّا اللغة والعملة (10 ديسمبر 2026): النموذج مقابل آخر محفوظ — بعد الحفظ
+  // يصير المحفوظ هو نفسه فلا يُسأل. والرجوع إلى الصفحة لا يمسّ form فلا يُكتب فوق ما يُكتب
+  useUnsavedCheck(() => form !== null && TEXT_KEYS.some((k) => form[k] !== (data?.[k] ?? '')));
 
   // التحويل إلى التسجيل في useOnboarding نفسه، بعد الرسم
   if (missing) return null;
@@ -328,7 +332,7 @@ export default function StorePage() {
                     ) : null}
                   </span>
                   <span className="vo-preview__sub">
-                    {data.nameEn ? <bdi>{locale === 'en' ? data.nameAr : data.nameEn}</bdi> : null}
+                    {data.nameEn ? <bdi lang={locale === 'en' ? 'ar' : 'en'}>{locale === 'en' ? data.nameAr : data.nameEn}</bdi> : null}
                     {data.nameEn ? ' · ' : ''}
                     {since ? (
                       <>

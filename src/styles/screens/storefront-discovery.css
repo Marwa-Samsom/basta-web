@@ -1173,7 +1173,7 @@
 .sd-campaign-page__head { flex-wrap: wrap; }
 .sd-campaign-coupons {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: var(--space-3);
   padding: 0;
   list-style: none;
@@ -1194,4 +1194,59 @@
 /* الجوال: قائمة الترتيب تُفتح نحو داخل الشاشة — كانت تمتدّ من طرف الزرّ إلى 394 بكسل (3 ديسمبر 2026) */
 @media (max-width: 640px) {
   .sd-sort__menu { inset-inline-end: auto; inset-inline-start: 0; max-inline-size: calc(100vw - 2 * var(--space-4)); }
+}
+
+/* الجوال — جولة 9 ديسمبر 2026 */
+/* رقائق فئات المتجر روابط: بلا خطّ تحتها كأخواتها */
+.sd-shopcat { text-decoration: none; }
+@media (pointer: coarse), (max-width: 640px) {
+  /* رقائق الفئات 36 وخيارات الترتيب 38: 44 كرقائق التصفية */
+  .sd-shopcat,
+  .sd-sort__opt { min-height: var(--touch-min); }
+}
+@media (max-width: 640px) {
+  /* شريط الإضافة الثابت كان ~135 بكسل يغطّي صور المعرض المصغّرة: سطراه 44 وفراغاته أضيق (~113) */
+  .sd-buy { gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+  .sd-buy__row { gap: var(--space-2); }
+  .sd-qty__btn { inline-size: 44px; block-size: 44px; }
+  .sd-buy__add { min-height: 44px; font-size: var(--text-base); }
+  .sd-buy__row .wish-heart--pdp { inline-size: 44px; min-block-size: 44px; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  /* «كل المتاجر» و«كل منتجات المتجر» بجانب عنوان القسم كانا 30 */
+  .sd-section__link { min-height: 40px; }
+}
+/* وحين يقع زرّ الترتيب في وسط السطر (عنوان قصير بجانبه — 375 بالعربي) كانت القائمة تمتدّ من طرفه 6 بكسل
+   خارج الشاشة: على الجوال تُفتح بعرض رأس القائمة كلّه تحت الزرّ (الزرّ آخر الرأس، فهو في سطره الأخير) */
+@media (max-width: 640px) {
+  .sd-list__head { position: relative; }
+  .sd-sort { position: static; }
+  .sd-sort__menu { inset-inline: 0; max-inline-size: none; }
+}
+/* إيقاف تبديل اللافتات وتشغيله — بجانب النقاط وبلونها (10 ديسمبر 2026) */
+.sd-hero__dots { align-items: center; }
+.sd-hero__toggle {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.8;
+  cursor: pointer;
+}
+.sd-hero__toggle:hover { opacity: 1; }
+
+/* الجوال (16 ديسمبر 2026): نقاط اللافتات وزرّ الإيقاف 40 للإصبع والرسم كما هو — متباعدة حتى لا تتداخل مساحاتها */
+@media (max-width: 860px), (pointer: coarse) {
+  .sd-hero__dots { flex-wrap: wrap; gap: 30px; margin-block-start: 12px; padding-inline-start: 15px; }
+  .sd-hero__dot,
+  .sd-hero__toggle { position: relative; }
+  .sd-hero__toggle { margin-inline-start: 0; }
+  .sd-hero__dot::before { content: ''; position: absolute; inset: -16px; }
+  .sd-hero__toggle::before { content: ''; position: absolute; inset: -9px; }
 }

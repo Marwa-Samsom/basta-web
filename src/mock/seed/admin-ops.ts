@@ -1,9 +1,9 @@
 import { uid } from './catalog';
-import { daysAgo, NOW } from './core';
+import { daysAgo } from './core';
 
 /**
  * بذرة قسم «admin-ops» — ما يخصّ عمليات الإدارة وحدها (فوق البذرة المشتركة في core.ts):
- * طلبات متاجر جديدة، ووثائق البائعين وحساباتهم البنكية، وتحويلات المشترين، والمبالغ المعادة،
+ * طلبات متاجر جديدة، ووثائق البائعين وحساباتهم البنكية، والمبالغ المعادة،
  * وطلبات السحب، والنزاعات، والمرتجعات. المتاجر والمنتجات والطلبات والعملاء والتقييمات من
  * البذرة المشتركة نفسها.
  *
@@ -58,23 +58,6 @@ export interface AdminBankAccount {
   createdAt: string;
 }
 
-/** تحويل مشترٍ بنكي — ينتظر التأكيد أو أُكّد */
-export interface AdminTransfer {
-  orderNumber: string;
-  placedAt: string;
-  expiresAt: string;
-  /** للطلبات غير الموجودة في البذرة المشتركة — وإلا يُحسب من الطلب نفسه */
-  amountMinor: number;
-  currency: string;
-  storeCount: number;
-  buyer: { name: string; email: string; phone: string };
-  status: 'waiting' | 'confirmed';
-  reference: string | null;
-  note: string | null;
-  confirmedAt: string | null;
-  confirmedBy: string | null;
-}
-
 /** مبلغ يُعاد للمشتري */
 export interface AdminRefund {
   id: string;
@@ -88,10 +71,9 @@ export interface AdminRefund {
   vendorNegativeMinor: number | null;
   reason: string;
   createdAt: string;
-  status: 'awaiting_transfer' | 'succeeded';
+  status: 'succeeded';
   reference: string | null;
   buyer: { name: string; email: string; phone: string };
-  paidWith: { reference: string | null; note: string | null };
 }
 
 export interface AdminPayout {
@@ -137,7 +119,6 @@ export interface AdminOpsSlice {
   adminProductReasons: Record<string, string>;
   /** سبب إخفاء التقييم — المفتاح معرّف التقييم */
   adminReviewReasons: Record<string, string>;
-  adminTransfers: AdminTransfer[];
   adminRefunds: AdminRefund[];
   adminPayouts: AdminPayout[];
   adminDisputes: AdminDispute[];
@@ -146,7 +127,6 @@ export interface AdminOpsSlice {
   adminTotpCustomers: string[];
 }
 
-const HOUR = 3_600_000;
 /** معرّف السجلات الخاصة بالقسم: النوع 20 فما فوق كي لا يتصادم مع البذرة المشتركة */
 const oid = (kind: number, n: number) => uid(20 + kind, n);
 /** الطلب الفرعي المشترك: رقم الطلب × 10 + ترتيب المتجر فيه */
@@ -320,46 +300,6 @@ function buildBanks(): AdminBankAccount[] {
   return out;
 }
 
-function buildTransfers(): AdminTransfer[] {
-  const waiting = (n: number, hoursAgo: number, amountMinor: number, storeCount: number, buyer: AdminTransfer['buyer']): AdminTransfer => ({
-    orderNumber: `BST-2026-${String(n).padStart(6, '0')}`,
-    placedAt: new Date(NOW - hoursAgo * HOUR).toISOString(),
-    expiresAt: new Date(NOW - hoursAgo * HOUR + 48 * HOUR).toISOString(),
-    amountMinor,
-    currency: 'JOD',
-    storeCount,
-    buyer,
-    status: 'waiting',
-    reference: null,
-    note: null,
-    confirmedAt: null,
-    confirmedBy: null,
-  });
-  const confirmed = (n: number, days: number, amountMinor: number, name: string, reference: string, note: string | null): AdminTransfer => ({
-    ...waiting(n, days * 24 + 6, amountMinor, 1, { name, email: '', phone: '' }),
-    status: 'confirmed',
-    reference,
-    note,
-    confirmedAt: daysAgo(days),
-    confirmedBy: 'سارة أحمد',
-  });
-  return [
-    // الطلب 1048 في البذرة المشتركة — المبلغ يُحسب منه
-    waiting(1048, 4, 0, 2, { name: 'سارة أحمد', email: 'demo@basta.demo', phone: '+962791234567' }),
-    waiting(1049, 2, 42_500, 1, { name: 'عبير النمر', email: 'abeer@mail.demo', phone: '+962795551201' }),
-    waiting(1050, 19, 18_750, 1, { name: 'يوسف الزعبي', email: 'yousef@mail.demo', phone: '+962785551202' }),
-    waiting(1051, 31, 96_000, 3, { name: 'مها درويش', email: 'maha@mail.demo', phone: '+962775551203' }),
-    waiting(1052, 50, 12_000, 1, { name: 'سليم حجازي', email: 'salim@mail.demo', phone: '+962795551204' }),
-    confirmed(1046, 2, 0, 'سارة أحمد', 'TRX-88213', 'سارة أحمد — البنك العربي'),
-    confirmed(1045, 3, 0, 'رنا سليمان', 'TRX-88102', null),
-    confirmed(1043, 6, 0, 'سارة أحمد', 'TRX-87644', 'محفظة زين كاش'),
-    confirmed(1042, 8, 0, 'دينا فارس', 'TRX-87390', null),
-    confirmed(1040, 13, 0, 'سارة أحمد', 'TRX-86021', null),
-    confirmed(1036, 25, 0, 'هالة مصطفى', 'TRX-84417', 'هالة مصطفى — بنك الإسكان'),
-    confirmed(1034, 40, 0, 'رنا سليمان', 'TRX-81950', null),
-  ];
-}
-
 function buildRefunds(): AdminRefund[] {
   const buyer = (name: string, email: string, phone: string) => ({ name, email, phone });
   return [
@@ -375,10 +315,9 @@ function buildRefunds(): AdminRefund[] {
       vendorNegativeMinor: null,
       reason: 'مرتجع: وصلت القطعة مكسورة الحافة',
       createdAt: daysAgo(2, 3),
-      status: 'awaiting_transfer',
-      reference: null,
+      status: 'succeeded',
+      reference: 'RF-55237',
       buyer: buyer('لينا عيسى', 'lina@mail.demo', '+96279187'),
-      paidWith: { reference: 'TRX-85530', note: 'لينا عيسى — بنك الاتحاد' },
     },
     {
       id: oid(3, 2),
@@ -392,10 +331,9 @@ function buildRefunds(): AdminRefund[] {
       vendorNegativeMinor: 4_200,
       reason: 'تعذّر التوصيل — أُلغي وأُعيد المبلغ',
       createdAt: daysAgo(1, 8),
-      status: 'awaiting_transfer',
-      reference: null,
+      status: 'succeeded',
+      reference: 'RF-55274',
       buyer: buyer('رنا سليمان', 'rana@mail.demo', '+96279146'),
-      paidWith: { reference: 'TRX-81950', note: null },
     },
     {
       id: oid(3, 3),
@@ -409,10 +347,9 @@ function buildRefunds(): AdminRefund[] {
       vendorNegativeMinor: null,
       reason: 'رفض المتجر الطلب: المقاس غير متوفّر',
       createdAt: daysAgo(0, 7),
-      status: 'awaiting_transfer',
-      reference: null,
+      status: 'succeeded',
+      reference: 'RF-55311',
       buyer: buyer('باسل نجّار', 'basel@mail.demo', '+96279801'),
-      paidWith: { reference: 'TRX-89012', note: 'باسل نجّار — محفظة' },
     },
     {
       id: oid(3, 4),
@@ -429,7 +366,6 @@ function buildRefunds(): AdminRefund[] {
       status: 'succeeded',
       reference: 'RF-55102',
       buyer: buyer('سارة أحمد', 'demo@basta.demo', '+962791234567'),
-      paidWith: { reference: 'TRX-82970', note: null },
     },
     {
       id: oid(3, 5),
@@ -446,7 +382,6 @@ function buildRefunds(): AdminRefund[] {
       status: 'succeeded',
       reference: 'RF-54011',
       buyer: buyer('محمد يوسف', 'mohammad@mail.demo', '+96279123'),
-      paidWith: { reference: 'TRX-80114', note: null },
     },
   ];
 }
@@ -617,7 +552,6 @@ export function seedAdminOps(): AdminOpsSlice {
     adminBankAccounts: buildBanks(),
     adminProductReasons: {},
     adminReviewReasons: { [uid(11, 42)]: 'يحتوي على رقم هاتف وإعلان لمتجر آخر.' },
-    adminTransfers: buildTransfers(),
     adminRefunds: buildRefunds(),
     adminPayouts: buildPayouts(),
     adminDisputes: buildDisputes(),

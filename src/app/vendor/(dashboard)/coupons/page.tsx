@@ -2,7 +2,7 @@
 
 import '@/styles/screens/vendor-coupons.css';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { Alert, ClearableInput, EmptyState, MoreButton, PageHead } from '@/components/ui';
 import { useConfirm } from '@/components/confirm';
 import { DateField } from '@/components/date-field';
@@ -10,11 +10,12 @@ import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
-import { nameIn } from '@/lib/i18n';
+import { isoToZonedInput, nameIn, zonedInputToIso } from '@/lib/i18n';
 import { pct, useAction, useAdminData, useAdminList } from '@/lib/admin';
-import { minorUnitDigits } from '@/lib/money';
+import { minorUnitDigits, parseAmount, toMinor } from '@/lib/money';
 import { money, when } from '@/lib/orders';
 import { useOnboarding } from '@/lib/vendor';
+import { useUnsavedCheck } from '@/lib/unsaved';
 
 type State = 'active' | 'scheduled' | 'ending' | 'expired' | 'off';
 type CouponType = 'percent' | 'fixed' | 'free_shipping';
@@ -92,22 +93,33 @@ const SERVER_FIELD: Record<string, FormKey> = {
   campaignId: 'campaignId',
 };
 
-/** «12.5» ← 12500 بخانات العملة، بلا عدد عشري في الطريق (ADR-001) */
-function toMinor(input: string, currency: string): string | null {
-  const digits = minorUnitDigits(currency);
-  const m = input.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).match(/^(\d+)(?:[.,](\d+))?$/);
-  if (!m || (m[2] ?? '').length > digits) return null;
-  const v = BigInt(m[1]!) * 10n ** BigInt(digits) + BigInt((m[2] ?? '').padEnd(digits, '0') || '0');
-  return v > 0n ? v.toString() : null;
+/**
+ * «12.5» ← 12500 بخانات العملة، بلا عدد عشري في الطريق (ADR-001). القراءة بقاعدة الخادم من lib/money
+ * (10 ديسمبر 2026): كانت «12,50» تُقرأ هنا كسراً و«1,250» تُرفض، والخادم والمحرّر بعكسها
+ */
+function minorOf(input: string, currency: string): string | null {
+  const v = toMinor(input, currency);
+  return v !== null && v > 0n ? v.toString() : null;
+}
+
+/** سبب رفض المبلغ تحت خانته قبل الإرسال — الفاصلة والخانات العشرية والحدّ بكلماتها */
+function amountProblem(input: string, currency: string, t: (ar: string, en: string) => string): string | undefined {
+  if (!input.trim()) return undefined;
+  const parsed = parseAmount(input, currency);
+  if (!parsed.ok) {
+    if (parsed.error === 'comma') return t('الفاصلة تفصل الآلاف فقط — اكتب الكسر بنقطة، مثل 12.50.', 'Commas only separate thousands — write decimals with a dot, e.g. 12.50.');
+    if (parsed.error === 'max') return t('أقصى مبلغ 9,999,999.', 'The maximum amount is 9,999,999.');
+    if (parsed.error === 'decimals') {
+      const d = minorUnitDigits(currency);
+      return t(`${currency} يقبل ${d} خانة عشرية على الأكثر.`, `${currency} allows at most ${d} decimal places.`);
+    }
+    return t('اكتب مبلغاً صحيحاً، مثل 12.50.', 'Enter a valid amount, e.g. 12.50.');
+  }
+  return undefined;
 }
 const fromMinor = (minor: string | null, currency: string) => (minor ? (Number(minor) / 10 ** minorUnitDigits(currency)).toFixed(minorUnitDigits(currency)) : '');
 /** ISO ← قيمة خانة التاريخ بالوقت المحلي `YYYY-MM-DDTHH:mm` */
-const toLocalField = (iso: string | null) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+const toLocalField = (iso: string | null) => isoToZonedInput(iso);
 
 /**
  * «الكوبونات» في لوحة المتجر — قرار صاحب المشروع 19 نوفمبر 2026.
@@ -145,8 +157,12 @@ function CouponsScreen() {
   // خطأ كل خانة تحتها بإطار أحمر، والشريط لما لا يخصّ خانة (1 ديسمبر 2026)
   const fe = useFieldErrors<FormKey>();
   /** يغيّر الخانة ويمحو خطأها */
+  /** كُتب في النموذج المفتوح ما لم يُحفظ — زرّا اللغة والعملة يسألان قبل إعادة التحميل (10 ديسمبر 2026) */
+  const touched = useRef(false);
+  useUnsavedCheck(() => open && touched.current);
   const put = (k: FormKey, v: string) => {
     fe.clear(k);
+    touched.current = true;
     setF((x) => ({ ...x, [k]: v }));
   };
   /** خصائص الخطأ على الخانة الخام، وسببه تحتها */
@@ -172,13 +188,14 @@ function CouponsScreen() {
     code: f.code.trim().toUpperCase(),
     type: f.type,
     ...(f.type === 'percent' ? { valueBps: Math.round(Number(f.percent) * 100) } : {}),
-    ...(f.type === 'fixed' ? { valueMinorUnits: toMinor(f.amount, currency) } : {}),
-    ...(f.type === 'percent' && f.maxDiscount ? { maxDiscountMinorUnits: toMinor(f.maxDiscount, currency) } : {}),
-    ...(f.minOrder ? { minOrderMinorUnits: toMinor(f.minOrder, currency) } : {}),
+    ...(f.type === 'fixed' ? { valueMinorUnits: minorOf(f.amount, currency) } : {}),
+    ...(f.type === 'percent' && f.maxDiscount ? { maxDiscountMinorUnits: minorOf(f.maxDiscount, currency) } : {}),
+    ...(f.minOrder ? { minOrderMinorUnits: minorOf(f.minOrder, currency) } : {}),
     ...(f.limitTotal ? { usageLimitTotal: Number(f.limitTotal) } : {}),
     ...(f.limitPerUser ? { usageLimitPerUser: Number(f.limitPerUser) } : {}),
-    ...(f.startsAt ? { startsAt: new Date(f.startsAt).toISOString() } : {}),
-    ...(f.endsAt ? { endsAt: new Date(f.endsAt).toISOString() } : {}),
+    // الخانتان بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
+    ...(f.startsAt ? { startsAt: zonedInputToIso(f.startsAt) } : {}),
+    ...(f.endsAt ? { endsAt: zonedInputToIso(f.endsAt) } : {}),
     ...(campaignId ? { campaignId } : {}),
   });
 
@@ -187,12 +204,23 @@ function CouponsScreen() {
     setEditing(null);
     setF(EMPTY);
     fe.reset();
+    touched.current = false;
   };
 
   const save = () =>
     act.run(
       async () => {
         fe.reset();
+        // مبلغ لا تقبله العملة يُقال تحت خانته قبل الإرسال، لا يُرسل null بصمت (10 ديسمبر 2026)
+        const amountErrors = {
+          amount: f.type === 'fixed' ? amountProblem(f.amount, currency, t) : undefined,
+          maxDiscount: f.type === 'percent' ? amountProblem(f.maxDiscount, currency, t) : undefined,
+          minOrder: amountProblem(f.minOrder, currency, t),
+        };
+        if (fe.replace(amountErrors)) {
+          fe.focusFirst();
+          throw new Error('');
+        }
         try {
           if (editing) await api(`/vendor/coupons/${editing}`, { method: 'PUT', body: body() });
           else await api('/vendor/coupons', { method: 'POST', body: body() });
@@ -227,6 +255,7 @@ function CouponsScreen() {
     setEditing(c.id);
     setOpen(true);
     fe.reset();
+    touched.current = false;
   };
 
   const deactivate = async (c: VendorCoupon) => {
@@ -273,7 +302,7 @@ function CouponsScreen() {
             className="btn btn--primary btn--sm"
             aria-expanded={open && !editing}
             disabled={suspended}
-            onClick={() => (open && !editing ? close() : (setEditing(null), setF(EMPTY), fe.reset(), setOpen(true)))}
+            onClick={() => (open && !editing ? close() : (setEditing(null), setF(EMPTY), fe.reset(), (touched.current = false), setOpen(true)))}
           >
             <Icon name="plus" size={15} />
             {t('كوبون جديد', 'New coupon')}

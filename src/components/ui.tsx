@@ -310,8 +310,9 @@ export function MoreButton({
   };
   return (
     <div className="list-more" ref={bar}>
-      <span className="list-more__count num">
-        {t(`${list.items.length} من ${list.total}`, `${list.items.length} of ${list.total}`)}
+      {/* الجملة باتجاه الصفحة وكل رقم معزول وحده — كانت كلها داخل ‎.num‎ (LTR) فتُقرأ «564 من 50» بالعربي (9 ديسمبر 2026) */}
+      <span className="list-more__count">
+        <span className="num">{list.items.length}</span> {t('من', 'of')} <span className="num">{list.total}</span>
       </span>
       {list.moreError ? (
         <span className="list-more__error" role="alert">

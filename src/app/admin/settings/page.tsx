@@ -13,18 +13,22 @@ import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { COUNTRIES as COUNTRY_NAMES } from '@/lib/vendor';
 import { useFieldErrors } from '@/lib/field-errors';
+import { useUnsavedCheck } from '@/lib/unsaved';
+
+/*
+ * أُلغيت إعدادات «الدفع بالتحويل» (الآيبان والمستفيد وكليك والبنك ومهلة التحويل) وخاناتها النصية
+ * وإعادة الإثبات قبل تغيير وجهتها — قرار صاحبة المشروع 10 ديسمبر 2026: الدفع بالبطاقة وحدها
+ */
 
 interface Setting {
   key: string;
   labelAr: string;
-  kind: 'int' | 'currency' | 'enum' | 'text';
+  kind: 'int' | 'currency' | 'enum';
   min?: number;
   max?: number;
   unit?: string;
   options?: string[];
   financial?: string;
-  maxLength?: number;
-  hint?: string;
   value: unknown;
   updatedAt: string | null;
 }
@@ -94,6 +98,8 @@ export default function AdminSettingsPage() {
   const act = useAction();
   const ask = useConfirm();
   const [draft, setDraft] = useState<Record<string, string>>({});
+  // زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحو ما لم يُحفظ (10 ديسمبر 2026)
+  useUnsavedCheck(() => !!data && Object.entries(draft).some(([k, v]) => String(data.settings.find((s) => s.key === k)?.value ?? '') !== v));
   const [tax, setTax] = useState({ country: 'SA', rate: '', inclusive: false });
   // خطأ كل إعداد تحت صفّه بمفتاحه، لا في الشريط — والخادم يسمّي خانته «value» لأن الطلب لإعداد واحد
   const fe = useFieldErrors<string>();
@@ -109,7 +115,7 @@ export default function AdminSettingsPage() {
     if (value === null) return fe.focusFirst(rowOf(s));
     const returnDays = Number(data.settings.find((x) => x.key === 'return_window_days')?.value ?? 0);
     const warning = s.key === 'hold_period_days' && typeof value === 'number' ? holdWarning(value, returnDays, locale) : null;
-    const sure = await ask({
+    const request = {
       title: t(`تغيّر «${s.labelAr}»؟`, `Change “${s.labelAr}”?`),
       body: (
         <>
@@ -125,8 +131,8 @@ export default function AdminSettingsPage() {
         </>
       ),
       confirmLabel: t('احفظ الإعداد', 'Save setting'),
-    });
-    if (!sure) return;
+    };
+    if (!(await ask(request))) return;
     void act.run(async () => {
       try {
         await api(`/admin/settings/${s.key}`, { method: 'PUT', body: { value } });
@@ -142,19 +148,16 @@ export default function AdminSettingsPage() {
     }, t('حُفظ الإعداد.', 'Setting saved.'));
   };
 
-  // بيانات التحويل معاً: ما يراه المشتري بعد «أكّد الطلب» — المستفيد ووجهة واحدة على الأقل شرطٌ لقبول الطلبات
-  const isTransfer = (s: Setting) => s.key.startsWith('transfer_');
   const groups = [
-    { title: t('الدفع بالتحويل', 'Payment by transfer'), rows: data.settings.filter(isTransfer) },
-    { title: t('إعدادات مالية', 'Financial settings'), rows: data.settings.filter((s) => s.financial && !isTransfer(s)) },
-    { title: t('إعدادات التشغيل', 'Operational settings'), rows: data.settings.filter((s) => !s.financial && !isTransfer(s)) },
+    { title: t('إعدادات مالية', 'Financial settings'), rows: data.settings.filter((s) => s.financial) },
+    { title: t('إعدادات التشغيل', 'Operational settings'), rows: data.settings.filter((s) => !s.financial) },
   ].filter((g) => g.rows.length > 0);
   const dirty = Object.entries(draft).some(([k, v]) => String(data.settings.find((s) => s.key === k)?.value ?? '') !== v);
 
   const row = (s: Setting) => {
     const changed = draft[s.key] !== undefined && draft[s.key] !== String(s.value ?? '');
     const invalid = s.kind === 'int' && changed && intValue(s, draft[s.key] ?? '') === null;
-    // خطأ الخادم لهذا الإعداد (صيغة الآيبان، عملة موقوفة…) — يُعرض حيث يُعرض فحص الواجهة
+    // خطأ الخادم لهذا الإعداد (خارج الحدود، عملة موقوفة…) — يُعرض حيث يُعرض فحص الواجهة
     const serverError = invalid ? undefined : fe.of(s.key);
     const errorId = invalid || serverError ? `${s.key}-error` : undefined;
     const edit = (v: string) => {
@@ -186,18 +189,6 @@ export default function AdminSettingsPage() {
               />
               {s.unit ? <span className="ac2-unit__suffix">{s.unit}</span> : null}
             </span>
-          ) : s.kind === 'text' ? (
-            <ClearableInput
-              className="field__control ac2-setting__text"
-              dir={s.key === 'transfer_iban' || s.key === 'transfer_cliq_alias' ? 'ltr' : undefined}
-              maxLength={s.maxLength}
-              placeholder={s.hint ?? ''}
-              value={draft[s.key] ?? String(s.value ?? '')}
-              onChange={(e) => edit(e.target.value)}
-              aria-label={s.labelAr}
-              aria-invalid={Boolean(serverError) || undefined}
-              aria-describedby={errorId}
-            />
           ) : (
             <select
               className="field__control ac2-setting__select"
@@ -231,11 +222,12 @@ export default function AdminSettingsPage() {
         <span className="ac2-setting__now">
           {t('الحالي:', 'Current:')}{' '}
           {stored !== null ? (
-            <bdi>{t('«', '“')}{stored}{t('»', '”')}</bdi>
+            <bdi data-ugc>{t('«', '“')}{stored}{t('»', '”')}</bdi>
           ) : (
             <>
               {/* خطّ الأرقام للرقم وحده: اسم المستفيد أو البنك بخطّه كان يتباعد «شركة  بسطة  للتجارة» (1 ديسمبر 2026) */}
-              <bdi className={typeof s.value === 'number' || s.key.endsWith('_bps') ? 'num' : undefined}>
+              {/* القيمة كما كتبتها الإدارة (اسم المستفيد أو البنك) — data-ugc */}
+              <bdi className={typeof s.value === 'number' || s.key.endsWith('_bps') ? 'num' : undefined} data-ugc>
                 {s.key.endsWith('_bps') ? pct(Number(s.value), locale) : String(s.value ?? '—')}
               </bdi>{' '}
               {s.unit ?? ''}
@@ -247,7 +239,7 @@ export default function AdminSettingsPage() {
           <span className="alert alert--danger ac2-callout ac2-callout--sm" role="alert">
             <Icon name="alert" size={14} />
             <span>
-              {t('القيمة المحفوظة', 'The stored value')} «<bdi>{stored}</bdi>»{' '}
+              {t('القيمة المحفوظة', 'The stored value')} «<bdi data-ugc>{stored}</bdi>»{' '}
               {/^\d+$/.test(toLatinDigits(stored).trim()) ? (
                 <>
                   {t('خارج حدود اللوحة', 'is outside the panel limits')} (<bdi className="num">{s.min}</bdi>–<bdi className="num">{s.max}</bdi>)

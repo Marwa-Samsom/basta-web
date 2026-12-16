@@ -99,7 +99,9 @@ export default function AdminCustomersPage() {
                 return (
                   <Fragment key={c.id}>
                     <tr data-open={open}>
-                      <td className="ao-strong">{c.fullName ?? '—'}</td>
+                      <td className="ao-strong" data-ugc>
+                        {c.fullName ?? '—'}
+                      </td>
                       <td data-label={t('التواصل', 'Contact')}>
                         <span className="ao-stack">
                           <span className="num">{c.email}</span>

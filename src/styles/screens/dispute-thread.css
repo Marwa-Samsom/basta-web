@@ -50,6 +50,8 @@
   gap: var(--density-gap);
   background: var(--surface-sunken);
 }
+/* «رسائل أقدم» فوق الخيط (10 ديسمبر 2026) */
+.sp-thread__older { display: flex; justify-content: center; padding: var(--space-2) var(--density-card-pad) 0; background: var(--surface-sunken); }
 .sp-msg { display: flex; justify-content: flex-start; }
 .sp-msg--mine { justify-content: flex-end; }
 .sp-msg__box { max-inline-size: 78%; min-width: 0; display: grid; gap: 5px; }

@@ -178,6 +178,8 @@
   gap: var(--space-4);
   align-items: start;
 }
+/* لا تنبيه مخزون ولا منتج موقوف ← لا عمود جانبي، وإلا بقي نصف الشاشة فارغاً */
+.vp-home:not(:has(> .vp-home__side > *)) { grid-template-columns: minmax(0, 1fr); }
 .vp-home__main,
 .vp-home__side { display: grid; gap: var(--space-4); min-width: 0; }
 
@@ -850,3 +852,28 @@ button.vp-axis { cursor: pointer; font-family: inherit; }
 /* تصفية المنتجات بالفئة — بجانب البحث */
 /* بارتفاع التبويبات والبحث والترتيب تماماً (30 نوفمبر 2026): min-height وحده تركه 35 بحشوة القائمة فعلا عن جاراته */
 .vp-catfilter { inline-size: auto; max-inline-size: 14rem; block-size: var(--control-sm); min-height: 0; padding-block: 0; }
+
+/* Safari يقرّب الصفحة عند التركيز على خانة أصغر من 16: خانات مصفوفة المتغيّرات (الرمز والسعر والكمية) 14.3،
+   و«تظهر مع» تحت الصورة (9 ديسمبر 2026) */
+@media (pointer: coarse), (max-width: 640px) {
+  .vp-matrix .vp-cell, /* ‎.table .num‎ في الجدول تغلب ‎.vp-cell‎ وحدها */
+  .vp-image__select { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  /* أسهم الترتيب صارت 40 (9 ديسمبر 2026): الاسم لا يضيق دون 140 بكسل فينكسر حرفاً حرفاً («summe / r shirts»)
+     — «أعد التسمية» والحذف ينزلان سطراً تحته حين لا يتّسع السطر */
+  .vc-name { flex: 1 1 140px; }
+}
+/* مسح الجوال (9 ديسمبر 2026): البحث 39 (control-sm وإطاره)، ومحاور المتغيّرات 30، وخانات المصفوفة 33،
+   وعدد منتجات الفئة 21، واسم المنتج في جدول المخزون 22 */
+@media (pointer: coarse), (max-width: 640px) {
+  .vp-search .field__control { min-height: var(--control-lg); }
+  .vp-axis { min-height: 40px; }
+  .vp-cell { min-height: 40px; }
+  .vc-count,
+  a.vp-prod__name { display: inline-flex; align-items: center; min-block-size: 40px; min-inline-size: 40px; }
+}
+@media (max-width: 640px) {
+  /* الجدول منهار بطاقات: حدّ الـ16rem لعمود الاسم لا معنى له في البطاقة */
+  .vp-products td.wrap { min-width: 0; }
+}

@@ -429,7 +429,6 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
 .ac2-setting__row { display: flex; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; }
 /* الخانة وسبب خطئها عموداً واحداً — السبب تحتها مباشرة (1 ديسمبر 2026) */
 .ac2-setting__control { display: grid; gap: 4px; flex: none; min-width: 0; }
-.ac2-setting__control:has(> .ac2-setting__text), .ac2-setting__control:has(> .field__clearable > .ac2-setting__text) { flex: 1 1 280px; }
 .ac2-setting__label { align-self: center; }
 /* أساس 160: حين لا يتّسع السطر ينزل الحقل وزرّه تحته — بأساس صفر كان الاسم ينضغط على
    الجوال حتى يركب الحقلُ اسمَ الإعداد ورمزَه (ADM-019، 29 أكتوبر 2026) */
@@ -466,13 +465,6 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
 }
 .ac2-setting__select { inline-size: 150px; flex: none; }
 .field__clearable:has(> .ac2-setting__select) { flex: none; }
-/* نصّ حرّ أعرض من القائمة: رقم الحساب (IBAN) ثلاثون حرفاً كان يُقصّ في 150 */
-.ac2-setting__text { inline-size: 100%; }
-.field__clearable:has(> .ac2-setting__text) { flex: 0 1 340px; }
-/* على الجوال يملأ النصّ سطره و«حفظ» بجانبه — بأساس 340 كان الزرّ ينزل وحده تحته */
-@media (max-width: 640px) {
-  .field__clearable:has(> .ac2-setting__text) { flex: 1 1 180px; }
-}
 /* كل الإعدادات معبّأة بقيمها: ✕ عند المرور على الخانة أو الكتابة فيها، لا في كل سطر دائماً */
 .ac2-setting__row .field__clearable:not(:hover, :focus-within) > .field__clear { visibility: hidden; }
 
@@ -484,10 +476,7 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
   .ac2-setting__select,
   .field__clearable:has(> .ac2-setting__select) { flex: 1 1 0; inline-size: auto; min-width: 0; }
   .ac2-setting__row > .field__clearable { flex: 1 1 0; min-width: 0; }
-  .ac2-setting__control,
-  /* خانة النصّ (الآيبان) بأساس 280 كانت أقوى من السطر قبلها فينزل «حفظ» وحده تحتها (2 ديسمبر 2026) */
-  .ac2-setting__control:has(> .ac2-setting__text),
-  .ac2-setting__control:has(> .field__clearable > .ac2-setting__text) { flex: 1 1 0; }
+  .ac2-setting__control { flex: 1 1 0; }
   .ac2-setting__control > .ac2-unit, .ac2-setting__control > .ac2-setting__select { inline-size: 100%; }
 }
 
@@ -561,4 +550,16 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
   .ac2-check { min-block-size: 40px; }
   .ac2-switch { position: relative; }
   .ac2-switch::after { content: ''; position: absolute; inset: -9px -2px; }
+}
+
+/* مسح الجوال (9 ديسمبر 2026): أزرار خلايا جدول القوالب 32 */
+@media (pointer: coarse), (max-width: 640px) {
+  .ac2-cellbtn { block-size: 40px; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  /* مفتاح التشغيل 23 (مساحة لمسه بـ ‎::before‎ — ‎::after‎ مقبضه)، وأزرار شجرة الفئات 26 واسمها 30، ورقائق المتغيّرات 28 */
+  .ac2-switch::before { content: ''; position: absolute; inset: -9px 0; }
+  .ac2-node .icon-btn { inline-size: 40px; block-size: 40px; }
+  .ac2-node__pick { min-block-size: 40px; }
+  .ac2-var { min-block-size: 40px; }
 }

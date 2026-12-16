@@ -111,6 +111,11 @@ export function useAdminList<T, Extra extends object = object>(
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<{ path: string | null; message: string } | null>(null);
   const pages = extra.path === path ? extra.pages : [];
+  /**
+   * جيل القائمة — يزيد مع كل reload() (10 ديسمبر 2026): «المزيد» يصل ردّه بعد إجراء أعاد القائمة إلى
+   * أولها كان يُلحق صفحة ثانية قديمة بالأولى الجديدة (صفوف مكرّرة أو مؤرشفة ظاهرة).
+   */
+  const generation = useRef(0);
 
   const items: T[] = [];
   const seen = new Set<string>();
@@ -126,12 +131,21 @@ export function useAdminList<T, Extra extends object = object>(
     if (!path || !first.data || loadingMore) return;
     const sep = path.includes('?') ? '&' : '?';
     const at = paging === 'offset' ? `offset=${first.data.items.length + pages.reduce((n, p) => n + p.length, 0)}` : `page=${pages.length + 2}`;
+    const gen = generation.current;
     setLoadingMore(true);
     setMoreError(null);
     void api<{ items: T[] }>(`${path}${sep}${at}`)
-      .then((next) => setExtra((e) => ({ path, pages: [...(e.path === path ? e.pages : []), next.items] })))
-      .catch((e: Error) => setMoreError({ path, message: e.message }))
-      .finally(() => setLoadingMore(false));
+      .then((next) => {
+        // «المزيد» طُلب قبل reload(): صفحته من القائمة القديمة لا تُلحق بالجديدة
+        if (gen !== generation.current) return;
+        setExtra((e) => ({ path, pages: [...(e.path === path ? e.pages : []), next.items] }));
+      })
+      .catch((e: Error) => {
+        if (gen === generation.current) setMoreError({ path, message: e.message });
+      })
+      .finally(() => {
+        if (gen === generation.current) setLoadingMore(false);
+      });
   };
 
   const less = () => {
@@ -140,8 +154,10 @@ export function useAdminList<T, Extra extends object = object>(
   };
 
   const reload = () => {
+    generation.current += 1;
     setExtra({ path: null, pages: [] });
     setMoreError(null);
+    setLoadingMore(false);
     first.reload();
   };
 
@@ -260,9 +276,23 @@ export const TONE: Record<string, string> = {
   requested: 'badge--warning',
   escalated: 'badge--warning',
   skipped: 'badge--pending',
+  closed: 'badge--pending',
 };
 
 export const downloadName = (base: string, ext: string) => `${base}-${new Date().toISOString().slice(0, 10)}.${ext}`;
 
 /** الصور تُخدم من أصل الخادم على /uploads */
 export const media = (path: string | null | undefined): string | null => mediaUrl(path);
+
+/**
+ * قيمة تتأخّر `ms` عن آخر تغيير — لخانات البحث (10 ديسمبر 2026): كان كل حرف طلباً للخادم، وردود
+ * الحروف السابقة تتسابق. المسح (نصّ فارغ) يصل فوراً: «امسح البحث» لا ينتظر.
+ */
+export function useDebounced<T extends string>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), value.trim() === '' ? 0 : ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return value.trim() === '' ? value : settled;
+}

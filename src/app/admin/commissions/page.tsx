@@ -6,6 +6,7 @@ import { AdminHeader, Feedback, FieldError, Loading, MoreButton, SearchBox, inva
 import { useConfirm } from '@/components/confirm';
 import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
+import { nameIn } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { pct, useAction, useAdminData, useAdminList, VENDOR_STATUS, VENDOR_STATUS_EN } from '@/lib/admin';
 import { when } from '@/lib/orders';
@@ -22,12 +23,13 @@ interface Rule {
   rateBps: number;
   effectiveFrom: string;
   effectiveTo: string | null;
-  vendor: { nameAr: string } | null;
+  vendor: { nameAr: string; nameEn?: string | null } | null;
 }
 
 interface VendorItem {
   id: string;
   nameAr: string;
+  nameEn?: string | null;
   slug: string;
   status: string;
 }
@@ -113,7 +115,7 @@ export default function AdminCommissionsPage() {
     const back = global ? `، ويعود المتجر إلى النسبة العامة ${pct(global.rateBps)}` : '';
     const backEn = global ? `, and the shop returns to the general rate of ${pct(global.rateBps, locale)}` : '';
     const sure = await ask({
-      title: t(`تلغي نسبة «${r.vendor?.nameAr ?? 'المتجر'}» الخاصة؟`, `Cancel the custom rate for “${r.vendor?.nameAr ?? 'the shop'}”?`),
+      title: t(`تلغي نسبة «${r.vendor?.nameAr ?? 'المتجر'}» الخاصة؟`, `Cancel the custom rate for “${r.vendor ? nameIn(locale, r.vendor) : 'the shop'}”?`),
       body: t(`من الآن${back}. الطلبات السابقة لا تتأثر.`, `Effective now${backEn}. Past orders are not affected.`),
       confirmLabel: t('ألغِ النسبة الخاصة', 'Cancel custom rate'),
       danger: true,
@@ -235,7 +237,7 @@ export default function AdminCommissionsPage() {
                   {shownCustom.map((r) => (
                     <tr key={r.id}>
                       <td>
-                        <strong>{r.vendor?.nameAr ?? '—'}</strong>
+                        <strong>{r.vendor ? nameIn(locale, r.vendor) : '—'}</strong>
                       </td>
                       <td className="num ac2-rate" data-label={t('النسبة', 'Rate')}>
                         {pct(r.rateBps, locale)}
@@ -245,7 +247,7 @@ export default function AdminCommissionsPage() {
                       </td>
                       <td className="end" data-label="">
                         <span className="ac2-inline">
-                          <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => startRule('vendor', r.vendorId ?? '', r.vendor?.nameAr ?? '')}>
+                          <button type="button" className="btn btn--secondary btn--sm" disabled={act.busy} onClick={() => startRule('vendor', r.vendorId ?? '', r.vendor ? nameIn(locale, r.vendor) : '')}>
                             {t('غيّر', 'Change')}
                           </button>
                           <button type="button" className="btn btn--ghost btn--sm" disabled={act.busy} onClick={() => void endCustom(r)}>
@@ -316,7 +318,7 @@ export default function AdminCommissionsPage() {
                   {target && !(vendors?.items ?? []).some((v) => v.id === target) ? <option value={target}>{targetName || target.slice(0, 8)}</option> : null}
                   {(vendors?.items ?? []).map((v) => (
                     <option key={v.id} value={v.id}>
-                      {`${v.status === 'approved' ? v.nameAr : `${v.nameAr} — ${(locale === 'en' ? VENDOR_STATUS_EN : VENDOR_STATUS)[v.status] ?? v.status}`} · ${v.slug}`}
+                      {`${v.status === 'approved' ? nameIn(locale, v) : `${nameIn(locale, v)} — ${(locale === 'en' ? VENDOR_STATUS_EN : VENDOR_STATUS)[v.status] ?? v.status}`} · ${v.slug}`}
                     </option>
                   ))}
                 </select>

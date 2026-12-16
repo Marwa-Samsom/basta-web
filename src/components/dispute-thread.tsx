@@ -21,6 +21,7 @@ import {
   when,
 } from '@/lib/orders';
 import { useReturnTick } from '@/lib/fresh';
+import { mergeLatest, olderPath, prependOlder } from '@/lib/older-messages';
 
 interface Dispute {
   id: string;
@@ -29,6 +30,8 @@ interface Dispute {
   createdAt: string;
   resolution: string | null;
   messages: { id: string; senderRole: string; body: string; createdAt: string }[];
+  /** «رسائل أقدم» (10 ديسمبر 2026) — null: هذه أول الخيط */
+  olderCursor: string | null;
   subOrder: { id: string; subOrderNumber: string; status: string; vendor: { nameAr: string; nameEn?: string | null }; order: { orderNumber: string } };
 }
 
@@ -59,13 +62,16 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
   const [error, setError] = useState<string | null>(null);
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
+  const [olderBusy, setOlderBusy] = useState(false);
   // رفض نصّ الردّ تحت خانته بإطار أحمر؛ والشريط للتصعيد والسحب والنزاع المغلق (1 ديسمبر 2026)
   const fe = useFieldErrors<'body'>();
   const replyId = useId();
 
   const load = useCallback(async () => {
     try {
-      setD(await api<Dispute>(`${base}/${id}`));
+      // بعد الردّ أو التصعيد: الأحدث، وما فُتح من «رسائل أقدم» يبقى فوقه
+      const next = await api<Dispute>(`${base}/${id}`);
+      setD((cur) => mergeLatest(cur, next));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -77,7 +83,7 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
     void (async () => {
       try {
         const next = await api<Dispute>(`${base}/${id}`);
-        if (alive) setD(next);
+        if (alive) setD((cur) => (cur?.id === next.id ? mergeLatest(cur, next) : next));
       } catch (e) {
         if (alive) setError((e as Error).message);
       }
@@ -86,6 +92,19 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
       alive = false;
     };
   }, [base, id, returned]);
+
+  const loadOlder = async () => {
+    if (!d?.olderCursor) return;
+    setOlderBusy(true);
+    try {
+      const older = await api<Dispute>(olderPath(`${base}/${id}`, d.olderCursor));
+      setD((cur) => (cur ? prependOlder(cur, older) : cur));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOlderBusy(false);
+    }
+  };
 
   const act = async (path: string, payload?: unknown) => {
     setBusy(true);
@@ -150,6 +169,13 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
           <span className={`badge ${toneOf(d.status)}`}>{statuses[d.status] ?? d.status}</span>
         </header>
 
+        {d.olderCursor ? (
+          <div className="sp-thread__older">
+            <button type="button" className="btn btn--ghost btn--sm" disabled={olderBusy} aria-busy={olderBusy || undefined} onClick={() => void loadOlder()}>
+              {olderBusy ? t('جارٍ التحميل…', 'Loading…') : t('رسائل أقدم', 'Older messages')}
+            </button>
+          </div>
+        ) : null}
         {d.messages.length ? (
           <ol className="sp-thread__list">
             {d.messages.map((m) => {
@@ -162,7 +188,9 @@ export function DisputeThread({ id, base, me, back }: { id: string; base: string
                       <span className="sp-msg__role">{own ? t('أنت', 'You') : roles[m.senderRole] ?? m.senderRole}</span>
                       <span className="sp-msg__time">{when(m.createdAt, locale)}</span>
                     </div>
-                    <p className="sp-msg__body">{m.body}</p>
+                    <p className="sp-msg__body" data-ugc>
+                      {m.body}
+                    </p>
                   </div>
                 </li>
               );

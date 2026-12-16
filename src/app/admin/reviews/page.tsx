@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { useAction, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { useLocale, useT } from '@/components/locale';
+import { nameIn } from '@/lib/i18n';
 
 interface Review {
   id: string;
@@ -18,7 +19,7 @@ interface Review {
   status: string;
   rejectReason: string | null;
   createdAt: string;
-  product: { nameAr: string; slug: string };
+  product: { nameAr: string; nameEn?: string | null; slug: string };
   user: { fullName: string | null };
 }
 
@@ -120,17 +121,17 @@ export default function AdminReviewsPage() {
                   </td>
                   <td data-label={t('المراجعة', 'Review')} className="wrap ao-rtext">
                     <span className="ao-stack">
-                      {r.title ? <span className="ao-strong">{r.title}</span> : null}
-                      {r.body ? <span>{r.body}</span> : null}
+                      {r.title ? <span className="ao-strong" data-ugc>{r.title}</span> : null}
+                      {r.body ? <span data-ugc>{r.body}</span> : null}
                       <span className="ao-stack__sub">
-                        {(r.user.fullName ?? '').split(' ')[0]} · {when(r.createdAt, locale)}
+                        <span data-ugc>{(r.user.fullName ?? '').split(' ')[0]}</span> · {when(r.createdAt, locale)}
                       </span>
                       {r.rejectReason ? (
                         <span className="ao-rownote">
                           <Icon name="alert" size={13} />
                           <span>
                             {t('سبب الإخفاء: «', 'Reason for hiding: “')}
-                            {r.rejectReason}
+                            <span data-ugc>{r.rejectReason}</span>
                             {t('»', '”')}
                           </span>
                         </span>
@@ -138,7 +139,7 @@ export default function AdminReviewsPage() {
                     </span>
                   </td>
                   <td data-label={t('المنتج', 'Product')} className="wrap ao-strong">
-                    {r.product.nameAr}
+                    {nameIn(locale, r.product)}
                   </td>
                   <td data-label={t('الشراء', 'Purchase')}>
                     <span className="badge badge--approved">{t('شراء موثّق', 'Verified purchase')}</span>

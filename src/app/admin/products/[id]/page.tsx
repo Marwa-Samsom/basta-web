@@ -6,21 +6,24 @@ import { Feedback, Loading, ReasonButton } from '@/components/admin';
 import { Icon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useLocale, useT } from '@/components/locale';
-import { localized, nameIn, pick, type Bilingual } from '@/lib/i18n';
+import { localized, nameIn, pick, textIn, type Bilingual } from '@/lib/i18n';
 import { media, PRODUCT_STATUS, PRODUCT_STATUS_EN, TONE, useAction, useAdminData } from '@/lib/admin';
 import { money } from '@/lib/orders';
 
 interface Detail {
   id: string;
   nameAr: string;
+  /** الخادم يعيدها مع المنتج — تُعرض حين يكون الموقع بالإنجليزية (9 ديسمبر 2026) */
+  nameEn: string | null;
   status: string;
   rejectReason: string | null;
   descriptionAr: string | null;
+  descriptionEn: string | null;
   vendorCategory: { nameAr: string; nameEn?: string | null } | null;
   currency: string;
-  attributes: { attributeId: string; nameAr: string; valueAr: string | null; number: string | null; boolean: boolean | null }[];
-  variants: { id: string; sku: string; options: { nameAr: string; valueAr: string }[]; price: { minorUnits: string; currency: string }; isActive: boolean; stock: { available: number } }[];
-  images: { id: string; altAr: string | null; urls: Record<string, string> }[];
+  attributes: { attributeId: string; nameAr: string; nameEn: string | null; valueAr: string | null; valueEn: string | null; number: string | null; boolean: boolean | null }[];
+  variants: { id: string; sku: string; options: { nameAr: string; nameEn: string | null; valueAr: string; valueEn: string | null }[]; price: { minorUnits: string; currency: string }; isActive: boolean; stock: { available: number } }[];
+  images: { id: string; altAr: string | null; altEn: string | null; urls: Record<string, string> }[];
 }
 
 const PRESETS: Bilingual[] = [
@@ -61,7 +64,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
       <article className="card ao-review">
         <header className="ao-review__head">
           <div className="ao-review__title">
-            <h1 className="ao-review__name">{p.nameAr}</h1>
+            <h1 className="ao-review__name">{nameIn(locale, p)}</h1>
             <span className={`badge ${TONE[p.status] ?? ''}`}>{localized(locale, PRODUCT_STATUS, PRODUCT_STATUS_EN)[p.status] ?? p.status}</span>
           </div>
           <div className="ao-review__meta">
@@ -98,7 +101,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
           <div className="ao-gallery">
             {p.images.map((img) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={img.id} src={media(img.urls['thumb.webp']) ?? ''} alt={img.altAr ?? p.nameAr} width={140} height={140} />
+              <img key={img.id} src={media(img.urls['thumb.webp']) ?? ''} alt={textIn(locale, img.altAr, img.altEn) ?? nameIn(locale, p)} width={140} height={140} />
             ))}
           </div>
         )}
@@ -106,7 +109,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
         <div className="ao-review__cols">
           <section className="ao-review__col">
             <h2 className="eyebrow">{t('الوصف', 'Description')}</h2>
-            <p className="ao-review__desc">{p.descriptionAr ?? '—'}</p>
+            <p className="ao-review__desc">{textIn(locale, p.descriptionAr, p.descriptionEn) ?? '—'}</p>
           </section>
           <section className="ao-review__col">
             <h2 className="eyebrow">{t('الخصائص', 'Attributes')}</h2>
@@ -116,8 +119,8 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
               <dl className="ao-kv">
                 {p.attributes.map((a) => (
                   <div key={a.attributeId}>
-                    <dt>{a.nameAr}</dt>
-                    <dd>{a.valueAr ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'))}</dd>
+                    <dt>{nameIn(locale, a)}</dt>
+                    <dd>{textIn(locale, a.valueAr, a.valueEn) ?? a.number ?? (a.boolean === null ? '—' : a.boolean ? t('نعم', 'Yes') : t('لا', 'No'))}</dd>
                   </div>
                 ))}
               </dl>
@@ -170,7 +173,7 @@ export default function AdminProductPage({ params }: { params: Promise<{ id: str
                 <tr key={v.id}>
                   <td className="num">{v.sku}</td>
                   <td data-label={t('الخيارات', 'Options')} className="wrap">
-                    {v.options.map((o) => `${o.nameAr}: ${o.valueAr}`).join(' · ') || '—'}
+                    {v.options.map((o) => `${nameIn(locale, o)}: ${textIn(locale, o.valueAr, o.valueEn)}`).join(' · ') || '—'}
                   </td>
                   <td data-label={t('السعر', 'Price')} className="end">
                     <span className="money num">{money(v.price.minorUnits, v.price.currency, locale)}</span>

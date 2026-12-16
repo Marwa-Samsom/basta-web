@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, mediaUrl } from '@/lib/api';
 import { useReturnTick } from '@/lib/fresh';
+import { useUnsavedCheck } from '@/lib/unsaved';
 import { digitsOnly, toLatinDigits } from '@/lib/digits';
 import { Alert, ClearableInput, EmptyState, Field, Spinner, TextArea, TextInput } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -12,9 +13,9 @@ import { useConfirm } from '@/components/confirm';
 import { useLocale, useT } from '@/components/locale';
 import { MAX_IMAGES, ProductImages } from '@/components/product-images';
 import { useOnboarding } from '@/lib/vendor';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, minorUnitDigits, readAmount } from '@/lib/money';
 import { localized, nameIn, valueIn, type Locale } from '@/lib/i18n';
-import { ENGLISH_NAME_LETTERS, hasArabicLetters } from '@/lib/english-name';
+import { ENGLISH_NAME_LETTERS, notEnglishName } from '@/lib/english-name';
 import { splitApiError, useFieldErrors, type FieldErrors } from '@/lib/field-errors';
 import {
   PRODUCT_STATUS,
@@ -97,11 +98,20 @@ function editorFieldOf(path: string, attrIds: readonly string[]): EditorField | 
   return id ? `attr-${id}` : null;
 }
 
-/** المبلغ كما يقرؤه الخادم (parse في money.ts): «12.50» و«١٢٫٥» و«1,200» — أو null إن لم يكن مبلغاً */
-function amountOf(raw: string): number | null {
-  const cleaned = toLatinDigits(raw).replace(/[\s,٬]/g, '').replace(/٫/g, '.');
-  return /^-?\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned) : null;
+/**
+ * المبلغ كما يقرؤه الخادم (parse في money.ts): «12.50» و«١٢٫٥» و«1,200» — أو null إن لم يكن مبلغاً.
+ * الفاصلة للآلاف وحدها في مجموعات من ثلاث (`'comma'`): «12,50» كانت تُحفظ 1250 (9 ديسمبر 2026)،
+ * وما فوق 9,999,999 `'max'` كما يرفضه الخادم
+ */
+function amountOf(raw: string): number | 'comma' | 'max' | null {
+  // القاعدة نفسها في lib/money (readAmount) — مكان واحد للكوبونات والمحرّر والمحفظة (10 ديسمبر 2026)
+  const read = readAmount(raw);
+  if (!read.ok) return read.error === 'invalid' ? null : read.error;
+  return Number(`${read.negative ? '-' : ''}${read.whole}.${read.frac || '0'}`);
 }
+
+const COMMA_PRICE = ['الفاصلة تفصل الآلاف فقط — اكتب الكسر بنقطة، مثل 12.50.', 'Commas only separate thousands — write decimals with a dot, e.g. 12.50.'] as const;
+const MAX_PRICE = ['أقصى سعر 9,999,999.', 'The maximum price is 9,999,999.'] as const;
 
 /** قائمة الخيارات تصير حبوباً ما دامت قصيرة؛ الطويلة تبقى قائمة منسدلة */
 const PILL_LIMIT = 12;
@@ -147,6 +157,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** حفظ جارٍ — كبستان متتاليتان قبل أن يُرسم `busy` لا تُرسلان طلبين (10 ديسمبر 2026) */
+  const saving = useRef(false);
   const [blockers, setBlockers] = useState<string[]>([]);
   // حالة المتجر — المنشور قبل اعتماده يُقال له متى يظهر
   const { data: store } = useOnboarding();
@@ -200,6 +212,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
       seeding.current = false;
     }
   });
+  // ما على الشاشة غير ما حُمّل: زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحوه (10 ديسمبر 2026)
+  useUnsavedCheck(() => asLoaded.current !== null && asLoaded.current !== onScreen.current);
   useEffect(() => {
     if (!returned || asLoaded.current === null || asLoaded.current !== onScreen.current) return;
     quiet.current = true;
@@ -411,7 +425,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
       catFe.replace({ nameEn: t('اكتب اسم الفئة بالإنجليزية.', 'Enter the category name in English.') });
       return catFe.focusFirst(document.querySelector('.vp-newcat'));
     }
-    if (hasArabicLetters(nameEn)) {
+    if (notEnglishName(nameEn)) {
       catFe.replace({ nameEn: t(...ENGLISH_NAME_LETTERS) });
       return catFe.focusFirst(document.querySelector('.vp-newcat'));
     }
@@ -442,7 +456,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
     const en = form.nameEn.trim();
     if (!en) found.nameEn = t('اكتب اسم المنتج بالإنجليزية.', 'Enter the product name in English.');
     else if (en.length < 2) found.nameEn = t('الاسم بالإنجليزية: حرفان على الأقل.', 'English name: at least 2 characters.');
-    else if (hasArabicLetters(en)) found.nameEn = t(...ENGLISH_NAME_LETTERS);
+    else if (notEnglishName(en)) found.nameEn = t(...ENGLISH_NAME_LETTERS);
     // لا منتج بلا فئة (18 أكتوبر 2026) — والقديم بلا فئة يُصنَّف عند أوّل حفظ
     if (!form.vendorCategoryId) {
       found.vendorCategoryId = t(
@@ -464,17 +478,21 @@ export function ProductEditor({ productId }: { productId?: string }) {
     variants.forEach((v, i) => {
       const price = amountOf(v.price);
       if (!v.price.trim()) found[`v-${i}-price`] = t('اكتب سعر المتغيّر.', 'Enter the variant price.');
+      else if (price === 'comma') found[`v-${i}-price`] = t(...COMMA_PRICE);
+      else if (price === 'max') found[`v-${i}-price`] = t(...MAX_PRICE);
       else if (price === null || price <= 0) {
         found[`v-${i}-price`] = t('السعر رقم أكبر من صفر، مثل 12.50.', 'The price is a number above zero, e.g. 12.50.');
       }
       if (!v.compareAtPrice.trim()) return;
       const before = amountOf(v.compareAtPrice);
-      if (before === null || before <= 0) {
+      if (before === 'comma') found[`v-${i}-compareAtPrice`] = t(...COMMA_PRICE);
+      else if (before === 'max') found[`v-${i}-compareAtPrice`] = t(...MAX_PRICE);
+      else if (before === null || before <= 0) {
         found[`v-${i}-compareAtPrice`] = t(
           'السعر قبل الخصم رقم أكبر من صفر، أو اتركه فارغاً.',
           'The price before discount is a number above zero, or leave it empty.',
         );
-      } else if (price !== null && price > 0 && before <= price) {
+      } else if (typeof price === 'number' && price > 0 && before <= price) {
         found[`v-${i}-compareAtPrice`] = t(
           'السعر قبل الخصم أعلى من السعر، أو اتركه فارغاً.',
           'The price before discount must be higher than the price, or leave it empty.',
@@ -540,20 +558,33 @@ export function ProductEditor({ productId }: { productId?: string }) {
   }
 
   async function save(): Promise<void> {
-    if (blockedByFields()) return;
+    if (saving.current || blockedByFields()) return;
+    saving.current = true;
     setBusy(true);
     setFailure(null);
     setNotice(null);
     setBlockers([]);
+    /**
+     * منتج جديد حُفظ مرة لا يُنشأ ثانية (10 ديسمبر 2026): كان الزرّ يرجع فعّالاً قبل أن ينتقل
+     * router.replace إلى صفحة المنتج، و`isNew` ما زال صحيحاً، فكبسة ثانية تُنشئ منتجاً آخر.
+     * الآن: معرّف المنتج المحفوظ أولاً، والزرّ يبقى مشغولاً بعد الإنشاء حتى الانتقال.
+     */
+    let created = false;
     try {
-      const saved = await write(isNew ? null : productId);
+      const saved = await write(product?.id ?? productId ?? null);
       settle(saved);
       setNotice(t('حُفظ المنتج.', 'Product saved.'));
-      if (isNew) router.replace(`/vendor/products/${saved.id}`);
+      if (isNew) {
+        created = true;
+        router.replace(`/vendor/products/${saved.id}`);
+      }
     } catch (err) {
       setFailure(placeError(err, t('تعذّر حفظ المنتج.', "Couldn't save the product.")));
     } finally {
-      setBusy(false);
+      if (!created) {
+        saving.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -1482,9 +1513,12 @@ function obstacles(n: number, locale: Locale = 'ar'): string {
   return `${num(n)} عائقاً`;
 }
 
-/** خانات العملة — الدينار ثلاث والريال اثنتان (ADR-001) */
+/**
+ * خانات العملة — الدينار ثلاث والريال اثنتان والين صفر (ADR-001). من جدول lib/money لا قائمة هنا:
+ * القائمة القديمة كانت تعطي الين والوون خانتين (10 ديسمبر 2026)
+ */
 function decimalsOf(currency: string): number {
-  return ['JOD', 'KWD', 'BHD', 'OMR', 'TND'].includes(currency) ? 3 : 2;
+  return minorUnitDigits(currency);
 }
 
 /**

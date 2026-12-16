@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { DidYouMean } from '@/components/did-you-mean';
 import { AdminHeader, Feedback, FieldError, Loading, MoreButton, invalidProps, sendForm } from '@/components/admin';
 import { useMe } from '@/components/admin-context';
-import { useConfirm } from '@/components/confirm';
+import { useStepUp } from '@/components/step-up';
 import { Icon } from '@/components/icons';
 import { EmptyState, TextInput } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
@@ -45,7 +45,8 @@ const PERM_EN: Record<string, { label: string; hint: string }> = {
   'orders.manage': { label: 'Orders', hint: 'Search orders and step in on stalled returns' },
   'orders.cancel': { label: 'Cancel orders', hint: 'Cancel an order before it ships and refund the buyer' },
   'disputes.resolve': { label: 'Resolve disputes', hint: 'Final decision on an escalated dispute' },
-  'payouts.approve': { label: 'Payouts and transfers', hint: "Seller payouts, confirming buyers' transfers arrived, and recording refunds to them — moves money" },
+  // بلا «تأكيد تحويلات المشترين وتسجيل ردّها» — أُلغي الدفع بالتحويل (10 ديسمبر 2026)
+  'payouts.approve': { label: 'Payouts', hint: 'Seller payouts — approving and recording them moves money' },
   'commissions.edit': { label: 'Commissions', hint: 'Change rates — they apply to new orders only' },
   'coupons.manage': { label: 'Coupons', hint: 'Create and stop coupons' },
   'content.manage': { label: 'Content and notifications', hint: 'Pages, banners, featured products, notification templates, and product reviews' },
@@ -75,7 +76,8 @@ export default function AdminUsersPage() {
   const { data, error, forbidden, reload } = list;
   const { data: perms } = useAdminData<Perm[]>('/admin/permissions');
   const act = useAction();
-  const ask = useConfirm();
+  // منح الإدارة وتغيير الصلاحيات بكلمة المرور ورمز التحقق (10 ديسمبر 2026)
+  const stepUp = useStepUp();
   const [email, setEmail] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [editing, setEditing] = useState<Record<string, string[]>>({});
@@ -180,14 +182,19 @@ export default function AdminUsersPage() {
               type="button"
               className="btn btn--primary"
               disabled={act.busy || !email.includes('@') || picked.length === 0}
-              onClick={() =>
+              onClick={async () => {
+                const proof = await stepUp({
+                  title: t(`تمنح الإدارة لـ ${email}؟`, `Grant admin to ${email}?`),
+                  confirmLabel: t('امنح الإدارة', 'Grant admin'),
+                });
+                if (!proof) return;
                 void act.run(async () => {
                   await sendForm(
                     grantFe,
                     (path) => (path === 'email' ? 'email' : path.startsWith('permissions') ? 'permissions' : null),
                     t('تعذّر منح الإدارة.', "Couldn't grant admin access."),
                     () =>
-                      api('/admin/users/grant', { method: 'POST', body: { email, permissions: picked } }).catch((err: unknown) => {
+                      api('/admin/users/grant', { method: 'POST', body: { email, permissions: picked, password: proof.password, code: proof.code } }).catch((err: unknown) => {
                         // «لا حساب بهذا البريد» (404) يخصّ خانة البريد ولا يسمّيها
                         if (err instanceof ApiError && err.status === 404) throw new ApiError(err.status, err.message, err.code, { ...err.details, fields: { email: err.message } });
                         throw err;
@@ -196,8 +203,8 @@ export default function AdminUsersPage() {
                   setEmail('');
                   setPicked([]);
                   reload();
-                }, t('مُنحت الإدارة.', 'Admin access granted.'))
-              }
+                }, t('مُنحت الإدارة.', 'Admin access granted.'));
+              }}
             >
               {t('امنح الإدارة', 'Grant admin')}
             </button>
@@ -239,7 +246,9 @@ export default function AdminUsersPage() {
                     <tr data-tone={u.twoFactor ? undefined : 'warning'}>
                       <td>
                         <span className="ac2-cell">
-                          <span className="ac2-cell__main">{u.fullName ?? '—'}</span>
+                          <span className="ac2-cell__main" data-ugc>
+                            {u.fullName ?? '—'}
+                          </span>
                           {u.id === me.userId ? <span className="ac2-cell__sub">{t('أنت', 'You')}</span> : null}
                           {u.isOwner ? <span className="badge badge--brand">{t('مالك المنصة', 'Platform owner')}</span> : null}
                         </span>
@@ -259,13 +268,19 @@ export default function AdminUsersPage() {
                                 type="button"
                                 className="btn btn--primary btn--sm"
                                 disabled={act.busy}
-                                onClick={() =>
+                                onClick={async () => {
+                                  const proof = await stepUp({
+                                    title: t(`تغيّر صلاحيات ${u.fullName ?? u.email ?? ''}؟`, `Change the permissions of ${u.fullName ?? u.email ?? ''}?`),
+                                    body: <p>{t('تُنهى جلساته ليدخل بالصلاحيات الجديدة.', 'Their sessions end so they sign in with the new permissions.')}</p>,
+                                    confirmLabel: t('احفظ الصلاحيات', 'Save permissions'),
+                                  });
+                                  if (!proof) return;
                                   void act.run(async () => {
-                                    await api(`/admin/users/${u.id}/permissions`, { method: 'PUT', body: { permissions: editing[u.id] } });
+                                    await api(`/admin/users/${u.id}/permissions`, { method: 'PUT', body: { permissions: editing[u.id], password: proof.password, code: proof.code } });
                                     setEditing(({ [u.id]: _, ...rest }) => rest);
                                     reload();
-                                  }, t('حُدّثت الصلاحيات وأُنهيت جلساته.', 'Permissions updated and their sessions ended.'))
-                                }
+                                  }, t('حُدّثت الصلاحيات وأُنهيت جلساته.', 'Permissions updated and their sessions ended.'));
+                                }}
                               >
                                 {t('حفظ', 'Save')}
                               </button>
@@ -299,18 +314,18 @@ export default function AdminUsersPage() {
                               className="btn btn--danger btn--sm"
                               disabled={act.busy}
                               onClick={async () => {
-                                const sure = await ask({
+                                const proof = await stepUp({
                                   title: t(`تسحب الإدارة من ${u.email}؟`, `Revoke admin from ${u.email}?`),
-                                  body: t(
+                                  body: <p>{t(
                                     'تسقط صلاحياته الإدارية كلها ويُسجَّل خروجه من كل أجهزته. حسابه نفسه يبقى.',
                                     'All their admin permissions are dropped and they are signed out of all their devices. The account itself remains.',
-                                  ),
+                                  )}</p>,
                                   confirmLabel: t('اسحب الإدارة', 'Revoke admin'),
                                   danger: true,
                                 });
-                                if (!sure) return;
+                                if (!proof) return;
                                 void act.run(async () => {
-                                  await api(`/admin/users/${u.id}/revoke`, { method: 'POST' });
+                                  await api(`/admin/users/${u.id}/revoke`, { method: 'POST', body: proof });
                                   reload();
                                 }, t('سُحبت الإدارة.', 'Admin access revoked.'));
                               }}

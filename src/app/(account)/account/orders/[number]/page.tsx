@@ -2,12 +2,11 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { use, useCallback, useEffect, useId, useState } from 'react';
+import { use, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AskShop } from '@/components/ask-shop';
 import { useConfirm } from '@/components/confirm';
 import { Icon, type IconName } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { plainAmount, TransferInstructions, type TransferInstructionsView } from '@/components/transfer-instructions';
 import { Alert, PageHead, Spinner, TextArea } from '@/components/ui';
 import { countryName } from '@/lib/addresses';
 import { api, ApiError, session } from '@/lib/api';
@@ -45,6 +44,8 @@ interface Item extends OrderItemView {
 interface Store extends Omit<SubOrderView, 'items'> {
   items: Item[];
   chargeTotalMinorUnits: string;
+  /** شحن المتجر بعملة الدفع كما خُصم */
+  chargeShippingMinorUnits?: string;
   returnable: boolean;
   reviewable: boolean;
 }
@@ -62,7 +63,6 @@ interface DeliveryAddress {
 /** وسيلة الدفع بالعربية وأيقونتها — رأس الطلب (ST-19) */
 const PAYMENT_METHODS: Record<string, { label: string; en: string; icon: IconName }> = {
   card: { label: 'بطاقة', en: 'Card', icon: 'card' },
-  bank_transfer: { label: 'تحويل بنكي', en: 'Bank transfer', icon: 'cash' },
   wallet: { label: 'محفظة', en: 'Wallet', icon: 'wallet' },
   cod: { label: 'الدفع عند الاستلام', en: 'Cash on delivery', icon: 'cash' },
 };
@@ -88,9 +88,7 @@ interface OrderView {
   paymentMethod?: string | null;
   /** لقطة العنوان لحظة الطلب — لا العنوان المحفوظ اليوم */
   shippingAddress?: DeliveryAddress | null;
-  /** ينتظر التحويل: كيف يحوّل — قبل أن يُقسَّم الطلب على المتاجر */
-  transfer?: TransferInstructionsView;
-  /** أُغلق قبل أن يُدفع (انقضت مهلة التحويل أو ألغاه) */
+  /** أُغلق قبل أن يُدفع (رفضت البوابة الدفع) */
   paymentFailure?: { code: string; message: string };
   /** أسطر الطلب من لقطته — حين لا متاجر بعد */
   lines?: { store: string | null; storeEn?: string | null; name: string; nameEn?: string | null; variantLabel: string | null; qty: number; imageKey: string | null }[];
@@ -134,7 +132,6 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
-  const ask = useConfirm();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -159,6 +156,16 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
     [load],
   );
 
+  /**
+   * تحديث الرجوع إلى التبويب والطلب على الشاشة (10 ديسمبر 2026): فشله لا يكتب في `error` — شريط
+   * الإجراءات الذي يبقى حتى يُغلق — بل تنبيه صغير يزول بأول تحديث ينجح، والطلب المعروض يبقى.
+   */
+  const [stale, setStale] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = order !== null;
+  }, [order]);
+
   const returned = useReturnTick();
   useEffect(() => {
     if (!session.read()) {
@@ -169,9 +176,13 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
     void (async () => {
       try {
         const next = await api<OrderView>(`/me/orders/${encodeURIComponent(decodeURIComponent(number))}`);
-        if (alive) setOrder(next);
+        if (!alive) return;
+        setOrder(next);
+        setStale(null);
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (!alive) return;
+        if (shown.current) setStale((e as Error).message);
+        else setError((e as Error).message);
       }
     })();
     return () => {
@@ -203,24 +214,6 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
   const method = order.paymentMethod ? PAYMENT_METHODS[order.paymentMethod] : undefined;
   const refunded = refundTotals(order.stores);
 
-  const cancelTransfer = async () => {
-    const sure = await ask({
-      title: t('تلغي الطلب؟', 'Cancel the order?'),
-      body: t('تعود القطع للمتاجر ولا يُؤخذ منك شيء.', "The items go back to the shops and you won't be charged."),
-      confirmLabel: t('ألغِ الطلب', 'Cancel order'),
-      danger: true,
-    });
-    if (!sure) return;
-    setError(null);
-    try {
-      await api(`/checkout/orders/${encodeURIComponent(order.number)}/cancel`, { method: 'POST' });
-      await load();
-      setNotice(t('ألغيت الطلب، وعادت القطع للمتاجر.', 'You canceled the order, and the items went back to the shops.'));
-    } catch (e) {
-      fail(e);
-    }
-  };
-
   return (
     <div className="sp-page">
       {back}
@@ -237,7 +230,7 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
                 <Icon name="pin" size={15} />
                 {t('التوصيل إلى', 'Deliver to')}
               </dt>
-              <dd>
+              <dd data-ugc>
                 {order.shippingAddress.recipientName ? `${order.shippingAddress.recipientName} — ` : ''}
                 {deliveredTo(order.shippingAddress, locale)}
               </dd>
@@ -256,30 +249,13 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
       ) : null}
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {stale && !error ? (
+        <Alert tone="warning">{t(`تعذّر تحديث الطلب — المعروض آخر ما وصل. ${stale}`, `Couldn't refresh the order — showing the last loaded details. ${stale}`)}</Alert>
+      ) : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
 
       <div className="sp-detail">
         <div className="sp-detail__main">
-          {order.transfer ? (
-            <>
-              <Alert tone="warning" title={t('بانتظار تحويلك', 'Awaiting your transfer')}>
-                {t(
-                  'حجزنا القطع لك، ولم نأخذ شيئاً بعد. حين يصلنا التحويل نؤكّده ونرسل طلبك إلى المتاجر، ونبلغك حينها.',
-                  "We've reserved the items for you and haven't charged anything yet. Once your transfer arrives, we'll confirm it, send your order to the shops, and let you know.",
-                )}
-              </Alert>
-              <TransferInstructions
-                transfer={order.transfer}
-                amount={money(order.grandTotalMinorUnits, order.currency, locale)}
-                amountMinor={plainAmount(order.grandTotalMinorUnits, order.currency)}
-              />
-              <div>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => void cancelTransfer()}>
-                  {t('ألغِ الطلب', 'Cancel order')}
-                </button>
-              </div>
-            </>
-          ) : null}
           {order.paymentFailure ? (
             <Alert
               tone="danger"
@@ -289,12 +265,7 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
                   : t('أُلغي الطلب', 'Order canceled')
               }
             >
-              {order.paymentFailure.code === 'transfer_expired'
-                ? t(
-                    'لم يصلنا تحويلك خلال المهلة، فأُلغي الطلب وعادت القطع للمتاجر. إن كنت حوّلت فعلاً فراسلنا بمرجع التحويل لنردّه لك.',
-                    "Your transfer didn't reach us in time, so the order was canceled and the items went back to the shops. If you did transfer, message us with the transfer reference and we'll return it to you.",
-                  )
-                : order.paymentFailure.message || t('لم يُدفع الطلب، ولم يصل إلى المتاجر.', "The order wasn't paid and didn't reach the shops.")}
+              {order.paymentFailure.message || t('لم يُدفع الطلب، ولم يصل إلى المتاجر.', "The order wasn't paid and didn't reach the shops.")}
             </Alert>
           ) : null}
           {unsplit && order.lines?.length ? (
@@ -307,7 +278,7 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
                     <span>
                       {textIn(locale, l.name, l.nameEn)}
                       {l.variantLabel ? ` — ${l.variantLabel}` : ''} <span className="num">× {l.qty}</span>
-                      {l.store ? <span className="sp-transfer__hint"> · {textIn(locale, l.store, l.storeEn)}</span> : null}
+                      {l.store ? <span className="sp-hint"> · {textIn(locale, l.store, l.storeEn)}</span> : null}
                     </span>
                   </li>
                 ))}
@@ -430,6 +401,14 @@ function StoreCard({
   // «مُسترَد»: نزاع «لم يصلني الاسترداد» وحده خلال 14 يوماً منه، ويصل الإدارة — قرار صاحبة المشروع (BUY-052)
   const refundedAt = s.status === 'refunded' ? s.history.find((h) => h.toStatus === 'refunded')?.createdAt : undefined;
   const refundDisputable = !!refundedAt && now - new Date(refundedAt).getTime() <= REFUND_DISPUTE_DAYS * 86_400_000;
+  // «مُسترَد» بعد إرجاع كل القطع: الشحن يبقى للمتجر — يُقال صراحة كي لا يُقرأ «رجع المبلغ كله»
+  const refundedSum = s.refunds.filter((r) => r.status === 'succeeded').reduce((a, r) => a + BigInt(r.amountMinorUnits), 0n);
+  // كله بعملة الدفع (10 ديسمبر 2026): المردود بعملة الدفع، فكان يُطرح من إجمالي المتجر بعملته ويُقارن بشحنه بعملته
+  const chargeShipping = BigInt(s.chargeShippingMinorUnits ?? '0');
+  const keptShipping =
+    s.status === 'refunded' && chargeShipping > 0n && BigInt(s.chargeTotalMinorUnits) - refundedSum >= chargeShipping
+      ? chargeShipping
+      : 0n;
   const disputable = ['shipped', 'delivery_failed', 'delivered', 'return_requested', 'returned'].includes(s.status);
   // الأحدث أولاً من الخادم: رفضٌ يبقى ظاهراً حتى يُطلب إرجاع بعده
   const lastReturn = s.returns[0];
@@ -545,10 +524,14 @@ function StoreCard({
               ? ` · ${
                   s.refunds.every((r) => r.status === 'succeeded')
                     ? t('رُدّ المبلغ', 'Amount refunded')
-                    : s.refunds.some((r) => r.status === 'awaiting_transfer')
-                      ? t('نحوّل لك المبلغ', "We're transferring the amount to you")
-                      : t('الردّ قيد التنفيذ', 'Refund in progress')
+                    : t('الردّ قيد التنفيذ', 'Refund in progress')
                 }`
+              : ''}
+            {keptShipping > 0n
+              ? t(
+                  ` · رُدّ ثمن القطع، والشحن (${money(keptShipping, currency, locale)}) لا يُردّ مع الإرجاع`,
+                  ` · The items were refunded; shipping (${money(keptShipping, currency, locale)}) isn't refunded on returns`,
+                )
               : ''}
           </Alert>
         ) : (
@@ -765,7 +748,7 @@ function StoreCard({
           <span className="sp-kv__v money num">{money(s.chargeTotalMinorUnits, currency, locale)}</span>
         </p>
         {s.currency !== currency ? (
-          <p className="sp-transfer__hint">
+          <p className="sp-hint">
             {t(
               'المبالغ بعملة دفعتك بسعر الصرف لحظة الطلب، وسعر المتجر بعملته تحت قطعته؛ الضريبة والشحن في ملخّص الدفع.',
               "Amounts are in your payment currency at the exchange rate when you ordered, with the shop's own-currency price under each item; tax and shipping are in the payment summary.",
@@ -777,7 +760,7 @@ function StoreCard({
           <ul className="sp-refunds">
             {s.refunds.map((r) => (
               <li key={r.id}>
-                {t('استرداد', 'Refund')} <span className="money num">{money(r.amountMinorUnits, currency, locale)}</span> ({r.reason}) ·{' '}
+                {t('استرداد', 'Refund')} <span className="money num">{money(r.amountMinorUnits, currency, locale)}</span> (<span data-ugc>{r.reason}</span>) ·{' '}
                 {refundState(r, t)}
               </li>
             ))}
@@ -958,34 +941,19 @@ function StoreCard({
 }
 
 /**
- * حال الردّ كما يقرؤه المشتري. «رُدّ» بعد أن يخرج المال وحده: من البوابة، أو بتحويل
- * سجّلت الإدارة مرجعه — وذلك المرجع يُعرض ليتتبّع ماله في بنكه.
+ * حال الردّ كما يقرؤه المشتري. «رُدّ» بعد أن يخرج المال من البوابة وحدها — أُلغي الردّ بتحويل
+ * تسجّل الإدارة مرجعه مع إلغاء الدفع بالتحويل (10 ديسمبر 2026)
  */
-function refundState(r: { status: string; transferReference?: string | null }, t: Translate) {
-  if (r.status === 'succeeded') {
-    return r.transferReference ? (
-      <>
-        {t('حوّلناه لك — مرجع التحويل', 'We transferred it to you — transfer reference')}{' '}
-        <bdi className="num" dir="ltr">
-          {r.transferReference}
-        </bdi>
-      </>
-    ) : (
-      t('رُدّ إلى وسيلة دفعك', 'Refunded to your payment method')
-    );
-  }
-  if (r.status === 'awaiting_transfer')
-    return t(
-      'نحوّله لحسابك — نبلغك بمرجع التحويل حين يخرج',
-      "We're transferring it to your account — we'll send you the transfer reference when it goes out",
-    );
+function refundState(r: { status: string }, t: Translate) {
+  if (r.status === 'succeeded') return t('رُدّ إلى وسيلة دفعك', 'Refunded to your payment method');
   return t('قيد التنفيذ', 'In progress');
 }
 
 /** القطع التي عادت من هذا السطر بإرجاع لم يُرفض — ما زاد عليها من المسترَدّ أُلغي ولم يُرجَع */
 function returnedQtyOf(s: Store, orderItemId: string): number {
   return s.returns
-    .filter((r) => r.status !== 'rejected')
+    // «أُغلق» مع حسم نزاع (10 ديسمبر 2026): رُدّ المبلغ ولم تعد القطع — ليست مرتجعة
+    .filter((r) => r.status !== 'rejected' && r.status !== 'closed')
     .flatMap((r) => r.itemsJson)
     .filter((l) => l.orderItemId === orderItemId)
     .reduce((n, l) => n + l.qty, 0);

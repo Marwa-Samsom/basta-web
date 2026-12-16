@@ -1205,3 +1205,12 @@
 .crop-dialog__warn[data-tone='success'] { color: var(--success-text); }
 .crop-dialog__warn[data-tone='warning'] { color: var(--warning-text); }
 .crop-dialog__warn[data-tone='danger'] { color: var(--danger-text); margin-inline-start: 0; }
+
+/* مسح الجوال (9 ديسمبر 2026): الشعار رابط بارتفاع 29 */
+@media (pointer: coarse), (max-width: 640px) {
+  .vo-top__mark { display: inline-flex; align-items: center; min-block-size: 40px; }
+}
+/* وخانة رابط المتجر 15.4: Safari يقرّب الصفحة عند التركيز على خانة أصغر من 16 */
+@media (pointer: coarse), (max-width: 640px) {
+  .vo-slug__input { font-size: 16px; }
+}

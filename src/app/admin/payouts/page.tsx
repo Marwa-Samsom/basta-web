@@ -11,12 +11,13 @@ import { ORDERS, counted } from '@/lib/arabic-count';
 import { money, when } from '@/lib/orders';
 import { ClearableInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
-import { localized } from '@/lib/i18n';
+import { localized, textIn } from '@/lib/i18n';
 import { useFieldErrors } from '@/lib/field-errors';
 
 interface Payout {
   id: string;
   vendor: string;
+  vendorEn?: string | null;
   currency: string;
   amountMinorUnits: string;
   status: string;
@@ -26,6 +27,14 @@ interface Payout {
   transferReference: string | null;
   rejectReason: string | null;
   bank: { bankName: string; holderName: string; ibanLast4: string };
+}
+
+/** بيانات الحساب كاملة كما لُقطت مع الطلب — GET /admin/finance/payouts/:id/bank (payouts.approve) */
+interface FullBank {
+  holderName: string;
+  bankName: string;
+  iban: string;
+  swift: string | null;
 }
 
 const STATUS: Record<string, string> = { requested: 'بانتظار الموافقة', approved: 'موافَق — للتحويل', paid: 'حُوِّل', rejected: 'مرفوض' };
@@ -48,7 +57,8 @@ const EMPTY_EN: Record<string, string> = {
 /**
  * AD-13 — السحوبات. المبلغ خُصم من متاح البائع لحظة الطلب؛ الموافقة ثم
  * تسجيل التحويل بمرجعه، والرفض قيد معاكس يعيده فوراً. رقم الحساب كاملاً
- * لا يظهر في القائمة — آخر أربعة أرقام تكفي للتعرّف، والكامل في ملف البائع.
+ * لا يظهر في القائمة — آخر أربعة أرقام تكفي للتعرّف، والكامل بزرّ «بيانات التحويل» لكل طلب
+ * (10 ديسمبر 2026): لقطة الحساب مع الطلب نفسه لا حساب المتجر اليوم، ومن فتحها في سجل التدقيق.
  *
  * بحث و«المزيد» (20 أكتوبر 2026): كانت تعرض أحدث مئتين بلا بحث، فطلب «غزة» بين مئات طلبات
  * متاجر الاختبار لا يُوجد (J-11). البحث باسم المتجر أو رابطه أو مرجع التحويل.
@@ -67,11 +77,21 @@ export default function AdminPayoutsPage() {
   const [refs, setRefs] = useState<Record<string, string>>({});
   // مرجع التحويل لكل صفّ بمعرّف الطلب: خطؤه تحت خانة صفّه
   const fe = useFieldErrors<string>();
+  const [banks, setBanks] = useState<Record<string, FullBank | 'loading' | { error: string }>>({});
+  const showBank = async (id: string) => {
+    setBanks((b) => ({ ...b, [id]: 'loading' }));
+    try {
+      const full = await api<FullBank>(`/admin/finance/payouts/${id}/bank`);
+      setBanks((b) => ({ ...b, [id]: full }));
+    } catch (e) {
+      setBanks((b) => ({ ...b, [id]: { error: (e as Error).message } }));
+    }
+  };
 
   return (
     <div className="ao-page">
       <AdminHeader
-        title={t('طلبات التحويل', 'Payout requests')}
+        title={t('طلبات السحب', 'Payout requests')}
         count={data ? t(counted(data.total, ORDERS), `${data.total} ${data.total === 1 ? 'request' : 'requests'}`) : undefined}
         hint={t('تحتاج صلاحية payouts.approve — هذه الصفحة تحرّك مالاً.', 'Requires the payouts.approve permission — this page moves money.')}
       >
@@ -98,7 +118,7 @@ export default function AdminPayoutsPage() {
             value={search}
             onChange={setSearch}
             placeholder={t('اسم المتجر أو رابطه أو مرجع التحويل', 'Shop name, link, or transfer reference')}
-            label={t('بحث في طلبات التحويل', 'Search payout requests')}
+            label={t('بحث في طلبات السحب', 'Search payout requests')}
           />
           <SortButton value={sort} onChange={setSort} />
         </div>
@@ -119,12 +139,12 @@ export default function AdminPayoutsPage() {
             {t('جرّب اسماً آخر أو حالة أخرى من الرقائق أعلاه.', 'Try another name or another status from the chips above.')}
           </Empty>
         ) : (
-          <Empty icon="wallet" title={t('لا طلبات تحويل هنا', 'No payout requests here')}>
+          <Empty icon="wallet" title={t('لا طلبات سحب هنا', 'No payout requests here')}>
             {localized(locale, EMPTY, EMPTY_EN)[status]}
           </Empty>
         )
       ) : (
-        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('طلبات التحويل', 'Payout requests')}>
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={t('طلبات السحب', 'Payout requests')}>
           <table className="table ao-table">
             <thead>
               <tr>
@@ -147,7 +167,7 @@ export default function AdminPayoutsPage() {
                         <Icon name="store" size={15} />
                       </span>
                       <span className="ao-shop__text">
-                        <span className="ao-shop__name">{p.vendor}</span>
+                        <span className="ao-shop__name">{textIn(locale, p.vendor, p.vendorEn)}</span>
                         <span className="ao-shop__sub">
                           {t('عملة التسوية', 'Settlement currency')} <span className="num">{p.currency}</span>
                         </span>
@@ -159,10 +179,43 @@ export default function AdminPayoutsPage() {
                   </td>
                   <td data-label={t('الحساب', 'Account')}>
                     <span className="ao-stack">
-                      <span>
+                      <span data-ugc>
                         {p.bank.bankName} · <span className="num">••{p.bank.ibanLast4}</span>
                       </span>
-                      <span className="ao-stack__sub">{p.bank.holderName}</span>
+                      <span className="ao-stack__sub" data-ugc>
+                        {p.bank.holderName}
+                      </span>
+                      {(() => {
+                        const b = banks[p.id];
+                        if (b && b !== 'loading' && 'iban' in b) {
+                          return (
+                            <span className="ao-stack__sub">
+                              <span data-ugc>{b.holderName}</span> · <span data-ugc>{b.bankName}</span>
+                              <br />
+                              <span className="num" dir="ltr">{b.iban}</span>
+                              {b.swift ? (
+                                <>
+                                  {' · '}
+                                  <span className="num" dir="ltr">{b.swift}</span>
+                                </>
+                              ) : null}
+                            </span>
+                          );
+                        }
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              disabled={b === 'loading'}
+                              onClick={() => void showBank(p.id)}
+                            >
+                              {t('بيانات التحويل كاملة', 'Full transfer details')}
+                            </button>
+                            {b && b !== 'loading' && 'error' in b ? <span className="ao-stack__sub" role="alert">{b.error}</span> : null}
+                          </>
+                        );
+                      })()}
                     </span>
                   </td>
                   <td data-label={t('الطلب', 'Requested')} className="ao-date">

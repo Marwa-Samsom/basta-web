@@ -305,7 +305,7 @@
 
 .vm-balances {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 .vm-balances--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -497,6 +497,11 @@
   .vm-split { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* أربع بطاقات بجانب القائمة على شاشة متوسطة تضيق عن المبلغ الكبير — صفّان من اثنتين */
+@media (max-width: 1280px) {
+  .vm-balances { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 860px) {
   .vm-balances,
   .vm-balances--two { grid-template-columns: minmax(0, 1fr); }
@@ -518,4 +523,31 @@
   .vm-steps { flex-wrap: wrap; row-gap: 6px; }
   /* الجدول المنهار بطاقات: خلية المال تبقى بخطّها ولونها */
   .vm-table td.end { text-align: start; }
+}
+
+/* الجوال — جولة 9 ديسمبر 2026 */
+@media (max-width: 640px) {
+  /* «متاح للسحب» بخطّ 2xl كان أعرض من بطاقته على 320 («1,072.00 ر.س.» 283 بكسل) فيمدّ الصفحة إلى 333:
+     الخطّ يصغر على قدّ البطاقة كأرقام التقارير، والكسر احتياط لمبلغ كبير جداً */
+  .vm-balances .stat,
+  .vm-withdraw__avail { container-type: inline-size; }
+  .vm-balances .stat__value.vm-big,
+  .vm-withdraw__avail-value { font-size: clamp(var(--text-md), 10cqi, var(--text-2xl)); overflow-wrap: anywhere; max-inline-size: 100%; }
+}
+/* رقم الطلب قطعة واحدة لا تنكسر عند شرطته وسط الجملة العربية */
+.vm-detail-head__meta .num { white-space: nowrap; }
+@media (pointer: coarse), (max-width: 640px) {
+  /* رقائق نوع القيد في الكشف كانت 26 بكسل */
+  .vm-type { block-size: 40px; padding-inline: var(--space-3); }
+}
+/* Safari يقرّب الصفحة عند التركيز على خانة أصغر من 16: نوع القيد في الكشف 14.3، والبحث في الطلبات 15.4 */
+@media (pointer: coarse), (max-width: 640px) {
+  .vm-filter .field__control,
+  .vm-search .field__control { font-size: 16px; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  /* رقم الطلب في القائمة 21، و«افتح المحفظة» في الشريط 21، وخانتا التاريخ في تصفية الكشف 33 */
+  .vm-order-link,
+  .vm-banner__link { display: inline-flex; align-items: center; min-block-size: 40px; }
+  .vm-filter .field__control { min-height: 40px; }
 }
