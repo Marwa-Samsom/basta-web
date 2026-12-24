@@ -9,6 +9,7 @@ import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { api, mediaUrl } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
+import { englishProblem } from '@/lib/english-required';
 import { useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { isoToZonedInput, nameIn, nowZonedInput, shiftZonedInput, zonedInputToIso } from '@/lib/i18n';
 import { when } from '@/lib/orders';
@@ -29,6 +30,7 @@ interface StorePopup {
   thumbUrl: string | null;
   ctaKind: Exclude<CtaKind, ''> | null;
   ctaLabel: string | null;
+  ctaLabelEn?: string | null;
   productId: string | null;
   vendorCategoryId: string | null;
   couponId: string | null;
@@ -61,7 +63,7 @@ const CTA: Record<Exclude<CtaKind, ''>, { label: string; en: string }> = {
   coupon: { label: 'يعرض رمز كوبون من كوبوناتك', en: 'Shows one of your coupon codes' },
 };
 
-const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaKind: '' as CtaKind, ctaLabel: '', productId: '', vendorCategoryId: '', couponId: '', startsAt: '', endsAt: '' };
+const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaKind: '' as CtaKind, ctaLabel: '', ctaLabelEn: '', productId: '', vendorCategoryId: '', couponId: '', startsAt: '', endsAt: '' };
 
 /** قيمة الخانة من لحظة ISO — بتوقيت المنصّة لا الجهاز، كالعرض (10 ديسمبر 2026) */
 const toLocalField = (iso: string | null) => isoToZonedInput(iso);
@@ -85,7 +87,7 @@ const freshForm = (): { id: null; v: typeof EMPTY; base: typeof EMPTY } => {
  * في الوقت نفسه؛ والإدارة توقف أيّاً منها. القائمة صفحات من الخادم بـ«المزيد».
  */
 /** خانات النموذج بأسماء حقول الخادم نفسها */
-const POPUP_KEYS = ['titleAr', 'bodyAr', 'titleEn', 'bodyEn', 'imageKey', 'ctaKind', 'ctaLabel', 'productId', 'vendorCategoryId', 'couponId', 'startsAt', 'endsAt'] as const;
+const POPUP_KEYS = ['titleAr', 'bodyAr', 'titleEn', 'bodyEn', 'imageKey', 'ctaKind', 'ctaLabel', 'ctaLabelEn', 'productId', 'vendorCategoryId', 'couponId', 'startsAt', 'endsAt'] as const;
 type PopupKey = (typeof POPUP_KEYS)[number];
 
 export default function VendorPopupPage() {
@@ -144,6 +146,7 @@ export default function VendorPopupPage() {
       imageUrl: p.imageUrl ?? '',
       ctaKind: p.ctaKind ?? '',
       ctaLabel: p.ctaLabel ?? '',
+      ctaLabelEn: p.ctaLabelEn ?? '',
       productId: p.productId ?? '',
       vendorCategoryId: p.vendorCategoryId ?? '',
       couponId: p.couponId ?? '',
@@ -161,6 +164,7 @@ export default function VendorPopupPage() {
     imageKey: v.imageKey || null,
     ctaKind: v.ctaKind || null,
     ctaLabel: v.ctaKind ? v.ctaLabel.trim() || null : null,
+    ctaLabelEn: v.ctaKind ? v.ctaLabelEn.trim() || null : null,
     productId: v.ctaKind === 'product' ? v.productId || null : null,
     vendorCategoryId: v.ctaKind === 'category' ? v.vendorCategoryId || null : null,
     couponId: v.ctaKind === 'coupon' ? v.couponId || null : null,
@@ -173,7 +177,17 @@ export default function VendorPopupPage() {
   const save = () => {
     if (!form) return;
     void act.run(async () => {
-      fe.reset();
+      // كل خانة عربية مكتوبة لها إنجليزيها (19 ديسمبر 2026) — يُمنع هنا كما يرفضه الخادم، والخطأ تحت خانة الإنجليزي
+      const v = form.v;
+      const blocked = fe.replace({
+        titleEn: englishProblem('popupTitle', v.titleAr, v.titleEn, t),
+        bodyEn: englishProblem('popupBody', v.bodyAr, v.bodyEn, t),
+        ctaLabelEn: v.ctaKind ? englishProblem('popupCta', v.ctaLabel, v.ctaLabelEn, t) : undefined,
+      });
+      if (blocked) {
+        fe.focusFirst();
+        throw new Error('');
+      }
       try {
         if (form.id) await api(`/vendor/popups/${form.id}`, { method: 'PUT', body: bodyOf(form.v) });
         else await api('/vendor/popups', { method: 'POST', body: bodyOf(form.v) });
@@ -216,6 +230,7 @@ export default function VendorPopupPage() {
             imageKey: p.imageKey ?? '',
             ctaKind: p.ctaKind ?? '',
             ctaLabel: p.ctaLabel ?? '',
+            ctaLabelEn: p.ctaLabelEn ?? '',
             productId: p.productId ?? '',
             vendorCategoryId: p.vendorCategoryId ?? '',
             couponId: p.couponId ?? '',
@@ -289,6 +304,23 @@ export default function VendorPopupPage() {
               {errorOf('titleAr')}
             </label>
             <label className="field">
+              <span className="field__label">{t('العنوان بالإنجليزية *', 'Title in English *')}</span>
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={80}
+                value={v.titleEn}
+                aria-required
+                {...invalid('titleEn')}
+                onChange={(e) => {
+                  fe.clear('titleEn');
+                  setForm({ ...form, v: { ...v, titleEn: e.target.value } });
+                }}
+              />
+              {errorOf('titleEn')}
+            </label>
+            <label className="field">
               <span className="field__label">{t('النصّ (اختياري)', 'Text (optional)')}</span>
               <textarea
                 className="field__control"
@@ -304,29 +336,8 @@ export default function VendorPopupPage() {
               {errorOf('bodyAr')}
             </label>
             <label className="field">
-              <span className="field__label">
-                {t('العنوان بالإنجليزية', 'Title in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
-              </span>
-              <ClearableInput
-                className="field__control"
-                dir="ltr"
-                lang="en"
-                maxLength={80}
-                value={v.titleEn}
-                {...invalid('titleEn')}
-                onChange={(e) => {
-                  fe.clear('titleEn');
-                  setForm({ ...form, v: { ...v, titleEn: e.target.value } });
-                }}
-              />
-              {errorOf('titleEn')}
-            </label>
-            <label className="field">
-              <span className="field__label">
-                {t('النصّ بالإنجليزية', 'Text in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
-              </span>
+              {/* إلزامي ما دام النصّ العربي مكتوباً (19 ديسمبر 2026) */}
+              <span className="field__label">{v.bodyAr.trim() ? t('النصّ بالإنجليزية *', 'Text in English *') : t('النصّ بالإنجليزية', 'Text in English')}</span>
               <textarea
                 className="field__control"
                 dir="ltr"
@@ -334,6 +345,7 @@ export default function VendorPopupPage() {
                 rows={3}
                 maxLength={500}
                 value={v.bodyEn}
+                aria-required={!!v.bodyAr.trim()}
                 {...invalid('bodyEn')}
                 onChange={(e) => {
                   fe.clear('bodyEn');
@@ -470,6 +482,27 @@ export default function VendorPopupPage() {
                   }}
                 />
                 {errorOf('ctaLabel')}
+              </label>
+            ) : null}
+            {v.ctaKind ? (
+              <label className="field">
+                {/* إلزامي ما دام نصّ الزرّ العربي مكتوباً (19 ديسمبر 2026) */}
+                <span className="field__label">{v.ctaLabel.trim() ? t('نصّ الزرّ بالإنجليزية *', 'Button text in English *') : t('نصّ الزرّ بالإنجليزية', 'Button text in English')}</span>
+                <ClearableInput
+                  className="field__control"
+                  dir="ltr"
+                  lang="en"
+                  maxLength={30}
+                  placeholder={v.ctaKind === 'coupon' ? 'Copy the code' : v.ctaKind === 'product' ? 'View the product' : 'Browse the category'}
+                  value={v.ctaLabelEn}
+                  aria-required={!!v.ctaLabel.trim()}
+                  {...invalid('ctaLabelEn')}
+                  onChange={(e) => {
+                    fe.clear('ctaLabelEn');
+                    setForm({ ...form, v: { ...v, ctaLabelEn: e.target.value } });
+                  }}
+                />
+                {errorOf('ctaLabelEn')}
               </label>
             ) : null}
             <div className="field">

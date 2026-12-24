@@ -18,7 +18,8 @@ export interface PopupView {
   titleEn?: string | null;
   bodyEn?: string | null;
   imageUrl: string | null;
-  cta: { kind: string; label: string | null; href: string | null; code: string | null } | null;
+  /** labelEn: نصّ الزرّ بالإنجليزية (19 ديسمبر 2026) — label كتبه صاحب النافذة بالعربية */
+  cta: { kind: string; label: string | null; labelEn?: string | null; href: string | null; code: string | null } | null;
   campaign: { id: string; nameAr: string; nameEn?: string | null; startsAt: string; endsAt: string } | null;
   frequency: 'weekly' | 'once' | 'vendor';
   /** إعلان رمز خصم العمولة بنصّه الأصلي — يُكتب بلغة الصفحة (27 نوفمبر 2026) */
@@ -73,9 +74,9 @@ export function popupText(p: PopupView, t: Translate, locale: Locale): { title: 
   return { title: textIn(locale, p.title, p.titleEn), body: textIn(locale, p.body, p.bodyEn) };
 }
 
-/** نصّ الزرّ: ما كتبه صاحب النافذة، وإلا الافتراضي لنوعه */
-export function ctaLabel(cta: NonNullable<PopupView['cta']>, t: Translate): string {
-  if (cta.label) return cta.label;
+/** نصّ الزرّ: ما كتبه صاحب النافذة بلغة الصفحة، وإلا الافتراضي لنوعه */
+export function ctaLabel(cta: NonNullable<PopupView['cta']>, t: Translate, locale: Locale): string {
+  if (cta.label) return textIn(locale, cta.label, cta.labelEn);
   switch (cta.kind) {
     case 'campaign':
       return t('شوف العروض', 'See the offers');

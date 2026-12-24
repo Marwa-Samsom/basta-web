@@ -12,6 +12,7 @@ import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { formatDate, isoToZonedInput, localized, nameIn, zonedInputToIso, type Locale } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useFieldErrors } from '@/lib/field-errors';
+import { englishProblem } from '@/lib/english-required';
 import { useUnsavedCheck } from '@/lib/unsaved';
 
 type FormKey = 'nameAr' | 'nameEn' | 'placement' | 'startsAt' | 'endsAt' | 'couponId' | 'visitorPlacement' | 'visitorImage';
@@ -25,7 +26,7 @@ type Status = 'live' | 'scheduled' | 'ended' | 'paused';
 interface Campaign {
   id: string;
   nameAr: string;
-  /** الاسم بالإنجليزية — اختياري (27 نوفمبر 2026) */
+  /** الاسم بالإنجليزية — إلزامي من 19 ديسمبر 2026 (حملة قديمة بلاه يُطلب عند أول حفظ) */
   nameEn?: string | null;
   placement: 'home_top' | 'home_middle';
   startsAt: string;
@@ -205,7 +206,6 @@ export default function AdminCampaignsPage() {
     const v = form.v;
     const body: Record<string, unknown> = {
       nameAr: v.nameAr.trim(),
-      // الفارغة تمحو: الزائر الإنجليزي يرى الاسم العربي
       nameEn: v.nameEn.trim(),
       placement: v.placement,
       // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
@@ -218,6 +218,13 @@ export default function AdminCampaignsPage() {
     // الكوبون يُرسل حين يتغيّر وحده — كوبون أُوقف بعد ربطه لا يمنع تعديل الاسم
     if (!form.id || (v.couponId || null) !== form.couponId) body['couponId'] = v.couponId || null;
     void act.run(async () => {
+      // الاسم بالإنجليزية إلزامي (19 ديسمبر 2026) — يُمنع هنا كما يرفضه الخادم، والخطأ تحت خانته
+      const problem = englishProblem('campaignName', v.nameAr, v.nameEn, t);
+      if (problem) {
+        fe.set('nameEn', problem);
+        fe.focusFirst();
+        throw new Error('');
+      }
       await sendForm(fe, formKeyOf, t('تعذّر حفظ الحملة.', "Couldn't save the campaign."), () =>
         form.id ? api(`/admin/campaigns/${form.id}`, { method: 'PATCH', body }) : api('/admin/campaigns', { method: 'POST', body }),
       );
@@ -310,6 +317,8 @@ export default function AdminCampaignsPage() {
               <span className="field__label">{t('اسم الحملة', 'Campaign name')}</span>
               <ClearableInput
                 className="field__control"
+                dir="rtl"
+                lang="ar"
                 maxLength={80}
                 value={form.v.nameAr}
                 onChange={(e) => setForm({ ...form, v: { ...form.v, nameAr: e.target.value } })}
@@ -319,8 +328,7 @@ export default function AdminCampaignsPage() {
             </label>
             <label className="field ac2-form__wide">
               <span className="field__label">
-                {t('اسم الحملة بالإنجليزية', 'Campaign name in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+                {t('اسم الحملة بالإنجليزية *', 'Campaign name in English *')}
               </span>
               <ClearableInput
                 className="field__control"
@@ -328,7 +336,11 @@ export default function AdminCampaignsPage() {
                 lang="en"
                 maxLength={80}
                 value={form.v.nameEn}
-                onChange={(e) => setForm({ ...form, v: { ...form.v, nameEn: e.target.value } })}
+                onChange={(e) => {
+                  fe.clear('nameEn');
+                  setForm({ ...form, v: { ...form.v, nameEn: e.target.value } });
+                }}
+                aria-required
                 {...invalidProps('camp-name-en', err('nameEn'))}
               />
               <FieldError id="camp-name-en" message={err('nameEn')} />

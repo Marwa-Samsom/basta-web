@@ -14,7 +14,7 @@ import { pageLocale } from '@/lib/i18n-server';
 import { getProduct, getProductReviews, getShop, imageUrl, num, type ProductPage as Product } from '@/lib/storefront';
 import { ProductGallery, ProductSelection, VariantPicker, type GalleryImage } from '@/components/variant-picker';
 import { WishHeart } from '@/components/wish-heart';
-import { JsonLd, SITE_URL, breadcrumbJsonLd, productJsonLd } from '@/lib/seo';
+import { JsonLd, localeAlternates, breadcrumbJsonLd, productJsonLd } from '@/lib/seo';
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -42,12 +42,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return {
     title: name,
     description: description?.slice(0, 160) ?? t(`${product.nameAr} من ${product.vendor.nameAr}`, `${name} from ${nameIn(locale, product.vendor)}`),
-    alternates: { canonical: `${SITE_URL}/p/${encodeURIComponent(product.slug)}` },
+    alternates: localeAlternates(locale, `/p/${encodeURIComponent(product.slug)}`),
     openGraph: {
       type: 'website',
       locale,
       title: name,
-      url: `${SITE_URL}/p/${encodeURIComponent(product.slug)}`,
+      url: localeAlternates(locale, `/p/${encodeURIComponent(product.slug)}`).canonical,
       ...(product.images[0]?.urls['full'] ? { images: [imageUrl(product.images[0].urls['full'])!] } : {}),
     },
   };
@@ -98,10 +98,10 @@ export default async function ProductPage({ params }: Params) {
 
   return (
     <article className="sd-pdp">
-      <RecordView slug={product.slug} nameAr={product.nameAr} thumb={thumb} />
+      <RecordView slug={product.slug} nameAr={product.nameAr} nameEn={product.nameEn} thumb={thumb} />
       <JsonLd
         data={[
-          productJsonLd(product),
+          productJsonLd(product, locale),
           breadcrumbJsonLd([
             { name: t('الرئيسية', 'Home'), path: '/' },
             { name: nameIn(locale, product.vendor), path: shopPath },

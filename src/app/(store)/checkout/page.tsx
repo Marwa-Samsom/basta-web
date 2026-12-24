@@ -13,7 +13,7 @@ import { CART_EVENT, cartApi, cartHeaders, type CartView } from '@/lib/cart';
 import { RegionSelect } from '@/components/region-select';
 import { attemptKey, definitive, endAttempt } from '@/lib/checkout-attempt';
 import { digitsOnly } from '@/lib/digits';
-import { nameIn, type Locale } from '@/lib/i18n';
+import { nameIn, textIn, type Locale } from '@/lib/i18n';
 import { withNext } from '@/lib/safe-path';
 import { imageUrl } from '@/lib/storefront';
 import { useReturnTick } from '@/lib/fresh';
@@ -689,7 +689,7 @@ function CheckoutForm() {
                             </span>
                             <span className="sp-item__name">
                               {nameIn(locale, l)}
-                              {l.variantLabel ? ` — ${l.variantLabel}` : ''}
+                              {textIn(locale, l.variantLabel, l.variantLabelEn) ? ` — ${textIn(locale, l.variantLabel, l.variantLabelEn)}` : ''}
                             </span>
                             <span className="sp-item__qty num">× {l.qty}</span>
                           </li>

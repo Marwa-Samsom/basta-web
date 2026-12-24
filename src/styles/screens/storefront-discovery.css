@@ -174,7 +174,9 @@
 .sd-hero__media { min-width: 0; display: grid; place-items: center; background: var(--surface-sunken); }
 /* contain لا cover: لافتة 1600×500 كانت تُقصّ في نصف البطل فيُقطع نصّها من الطرفين (ACFG-052) */
 .sd-hero__media img { inline-size: 100%; block-size: 100%; object-fit: contain; display: block; }
-.sd-hero__dots { display: flex; gap: 8px; margin-block-start: 6px; }
+/* مساحة كبس كل نقطة 24×24 على الكمبيوتر أيضاً (WCAG 2.5.8، 19 ديسمبر 2026) والرسم 10 كما هو — والمسافة 14 حتى
+   تتباعد المراكز 24 فلا تتداخل المساحات. الجوال واللمس أوسع تحت (40) */
+.sd-hero__dots { display: flex; gap: 14px; margin-block-start: 6px; }
 .sd-hero__dot {
   inline-size: 10px;
   block-size: 10px;
@@ -186,6 +188,8 @@
   cursor: pointer;
 }
 .sd-hero__dot[aria-pressed='true'] { background: currentColor; opacity: 1; }
+.sd-hero__dot { position: relative; }
+.sd-hero__dot::before { content: ''; position: absolute; inset: -7px; }
 .sd-promo { display: grid; gap: var(--space-3); }
 .sd-promo__item { display: block; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-sunken); }
 .sd-promo__item img { inline-size: 100%; block-size: auto; display: block; }
@@ -464,7 +468,10 @@
 }
 .sd-fchip:hover { border-color: var(--brand); color: var(--brand-text); }
 .sd-fchip[aria-current='true'] { background: var(--brand-subtle); border-color: var(--brand); color: var(--brand-text); }
-.sd-fchip__count { font-size: var(--text-2xs); opacity: 0.7; }
+/* العدد خافت بلونه لا بالشفافية (19 ديسمبر 2026): opacity 0.7 فوق نصّ الرقاقة كانت 4.3:1 على الأبيض، دون 4.5 */
+.sd-fchip__count { font-size: var(--text-2xs); color: var(--text-muted); }
+.sd-fchip:hover .sd-fchip__count,
+.sd-fchip[aria-current='true'] .sd-fchip__count { color: inherit; }
 
 /* درج التصفية — للجوال وحده */
 .sd-facets-m { display: none; }

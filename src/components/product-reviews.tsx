@@ -6,7 +6,7 @@ import { useLocale, useT } from '@/components/locale';
 import { MoreButton } from '@/components/ui';
 import { apiBase, pageLanguageHeaders } from '@/lib/api';
 import { mockFetch } from '@/mock/fetch';
-import { formatDate, type Locale } from '@/lib/i18n';
+import { formatDate, textIn, type Locale } from '@/lib/i18n';
 import { num, type ProductReview, type ProductReviews as Reviews } from '@/lib/storefront';
 
 const dateOf = (iso: string, locale: Locale) => formatDate(locale, iso, 'date');
@@ -132,7 +132,7 @@ export function ProductReviews({ productId, initial }: { productId: string; init
                       {r.author}
                     </span>
                     <time dateTime={r.createdAt}>{dateOf(r.createdAt, locale)}</time>
-                    {r.variant ? <span>{r.variant}</span> : null}
+                    {textIn(locale, r.variant, r.variantEn) ? <span>{textIn(locale, r.variant, r.variantEn)}</span> : null}
                     {r.verified ? (
                       <span className="badge badge--approved">
                         <Icon name="check" size={12} />

@@ -91,7 +91,7 @@ interface OrderView {
   /** أُغلق قبل أن يُدفع (رفضت البوابة الدفع) */
   paymentFailure?: { code: string; message: string };
   /** أسطر الطلب من لقطته — حين لا متاجر بعد */
-  lines?: { store: string | null; storeEn?: string | null; name: string; nameEn?: string | null; variantLabel: string | null; qty: number; imageKey: string | null }[];
+  lines?: { store: string | null; storeEn?: string | null; name: string; nameEn?: string | null; variantLabel: string | null; variantLabelEn?: string | null; qty: number; imageKey: string | null }[];
   stores: Store[];
 }
 
@@ -277,7 +277,7 @@ export default function MyOrderPage({ params }: { params: Promise<{ number: stri
                     <Icon name="package" size={15} />
                     <span>
                       {textIn(locale, l.name, l.nameEn)}
-                      {l.variantLabel ? ` — ${l.variantLabel}` : ''} <span className="num">× {l.qty}</span>
+                      {textIn(locale, l.variantLabel, l.variantLabelEn) ? ` — ${textIn(locale, l.variantLabel, l.variantLabelEn)}` : ''} <span className="num">× {l.qty}</span>
                       {l.store ? <span className="sp-hint"> · {textIn(locale, l.store, l.storeEn)}</span> : null}
                     </span>
                   </li>
@@ -612,10 +612,10 @@ function StoreCard({
                 </span>
                 <span className="sp-items__text">
                   <span className="sp-items__name">{itemName(locale, i)}</span>
-                  {i.variantLabelSnapshot || refundNote ? (
+                  {textIn(locale, i.variantLabelSnapshot, i.variantLabelSnapshotEn) || refundNote ? (
                     <span className="sp-items__sub">
-                      {i.variantLabelSnapshot}
-                      {i.variantLabelSnapshot && refundNote ? ' · ' : ''}
+                      {textIn(locale, i.variantLabelSnapshot, i.variantLabelSnapshotEn)}
+                      {textIn(locale, i.variantLabelSnapshot, i.variantLabelSnapshotEn) && refundNote ? ' · ' : ''}
                       {refundNote}
                     </span>
                   ) : null}

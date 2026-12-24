@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { AdminHeader, Feedback, FieldError, Loading, invalidProps, sendForm } from '@/components/admin';
 import { Icon, type IconName } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
-import { ClearableInput, TextInput } from '@/components/ui';
+import { ClearableInput, TextArea, TextInput } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useAdminData } from '@/lib/admin';
 import { counted, type Counted } from '@/lib/arabic-count';
@@ -205,7 +205,13 @@ export default function AdminNotificationsPage() {
           event={data.events.find((e) => e.code === sel.code)!}
           channel={data.channels.find((c) => c.code === sel.channel)!}
           lang={lang}
+          needsEnglish={lang === 'ar' && (() => {
+            const enRow = data.events.find((e) => e.code === sel.code)!.templatesEn.find((x) => x.channel === sel.channel);
+            // بلا صف إنجليزي، أو صفّ بلا عنوان (فإضافة عنوان عربي تحتاج نظيره) — فتظهر الحقول الإنجليزية (#2)
+            return !enRow || !enRow.subject;
+          })()}
           template={textsOf(data.events.find((e) => e.code === sel.code)!, lang).find((x) => x.channel === sel.channel) ?? null}
+          templateEn={data.events.find((e) => e.code === sel.code)!.templatesEn.find((x) => x.channel === sel.channel) ?? null}
           onSaved={reload}
         />
       ) : null}
@@ -218,12 +224,18 @@ function Editor({
   channel,
   lang,
   template,
+  templateEn,
+  needsEnglish,
   onSaved,
 }: {
   event: Matrix['events'][number];
   channel: { code: string; label: string };
   lang: TextLang;
   template: Template | null;
+  /** النصّ الإنجليزي المحفوظ للقناة — تُعبّأ منه الحقول الإنجليزية فلا يضيع عند التحرير */
+  templateEn: Omit<Template, 'isEnabled'> | null;
+  /** قناة بلا نصّ إنجليزي محفوظ (أو بلا عنوان إنجليزي): يُكتب جنب العربي ويُحفظ معه */
+  needsEnglish: boolean;
   onSaved: () => void;
 }) {
   const t = useT();
@@ -236,11 +248,13 @@ function Editor({
   const sample = lang === 'en' ? event.sampleEn : event.sample;
   const [subject, setSubject] = useState(template?.subject ?? '');
   const [body, setBody] = useState(template?.body ?? '');
+  const [subjectEn, setSubjectEn] = useState(templateEn?.subject ?? '');
+  const [bodyEn, setBodyEn] = useState(templateEn?.body ?? '');
   const [enabled, setEnabled] = useState(template?.isEnabled ?? true);
   const [reviewer, setReviewer] = useState('');
   const [sent, setSent] = useState<{ status: string; recipient: string | null; deliveryRef: string | null; error: string | null } | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
-  const fe = useFieldErrors<'subject' | 'body' | 'reviewer'>();
+  const fe = useFieldErrors<'subject' | 'body' | 'subjectEn' | 'bodyEn' | 'reviewer'>();
 
   const render = (text: string) => text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_, v: string) => sample[v] ?? `{{${v}}}`);
   const insert = (v: string) => {
@@ -251,7 +265,7 @@ function Editor({
     const s = el.selectionStart ?? body.length;
     setBody(body.slice(0, s) + token + body.slice(el.selectionEnd ?? s));
   };
-  const dirty = body !== (template?.body ?? '') || subject !== (template?.subject ?? '') || enabled !== (template?.isEnabled ?? true);
+  const dirty = body !== (template?.body ?? '') || subject !== (template?.subject ?? '') || enabled !== (template?.isEnabled ?? true) || subjectEn !== (templateEn?.subject ?? '') || bodyEn !== (templateEn?.body ?? '');
   // زرّا اللغة والعملة يسألان قبل إعادة تحميل تمحو ما لم يُحفظ (10 ديسمبر 2026)
   useUnsavedCheck(() => dirty);
 
@@ -349,6 +363,29 @@ function Editor({
             </span>
           ) : null}
         </div>
+        {needsEnglish && !locked ? (
+          <>
+            {channel.code === 'email' || channel.code === 'push' ? (
+              <TextInput
+                label={channel.code === 'email' || subject.trim() ? t('العنوان بالإنجليزية *', 'Title in English *') : t('العنوان بالإنجليزية', 'Title in English')}
+                value={subjectEn}
+                dir="ltr"
+                lang="en"
+                error={fe.of('subjectEn')}
+                onChange={(e) => (fe.clear('subjectEn'), setSubjectEn(e.target.value))}
+              />
+            ) : null}
+            <TextArea
+              label={t('النص بالإنجليزية *', 'Text in English *')}
+              value={bodyEn}
+              dir="ltr"
+              lang="en"
+              rows={channel.code === 'email' ? 10 : 6}
+              error={fe.of('bodyEn')}
+              onChange={(e) => (fe.clear('bodyEn'), setBodyEn(e.target.value))}
+            />
+          </>
+        ) : null}
         {locked ? null : (
           <div className="ac2-setting__row">
             <span className="ac2-setting__label">
@@ -376,8 +413,8 @@ function Editor({
               disabled={act.busy || !dirty || body.trim().length < 5}
               onClick={() =>
                 void act.run(async () => {
-                  await sendForm(fe, ['subject', 'body'], t('تعذّر حفظ القالب.', "Couldn't save the template."), () =>
-                    api(`/admin/notifications/templates/${event.code}/${channel.code}`, { method: 'PUT', body: { subject: subject || undefined, body, isEnabled: enabled, locale: lang } }),
+                  await sendForm(fe, ['subject', 'body', 'subjectEn', 'bodyEn'], t('تعذّر حفظ القالب.', "Couldn't save the template."), () =>
+                    api(`/admin/notifications/templates/${event.code}/${channel.code}`, { method: 'PUT', body: { subject: subject || undefined, body, isEnabled: enabled, locale: lang, ...(needsEnglish ? { subjectEn: subjectEn || undefined, bodyEn } : {}) } }),
                   );
                   onSaved();
                 }, t('حُفظ القالب — يحتاج مراجعة لغوية قبل اعتماده.', 'Template saved — it needs a language review before it is approved.'))

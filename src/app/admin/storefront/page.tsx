@@ -14,6 +14,7 @@ import { media, useAction, useAdminData, useAdminList } from '@/lib/admin';
 import { when } from '@/lib/orders';
 import { fold } from '@/lib/arabic-fold';
 import { useFieldErrors } from '@/lib/field-errors';
+import { englishProblem } from '@/lib/english-required';
 
 type BannerKey = 'imageKey' | 'placement' | 'titleAr' | 'titleEn' | 'linkUrl' | 'startsAt' | 'endsAt';
 const BANNER_KEYS: readonly BannerKey[] = ['imageKey', 'placement', 'titleAr', 'titleEn', 'linkUrl', 'startsAt', 'endsAt'];
@@ -25,7 +26,7 @@ interface Banner {
   imageUrl: string;
   linkUrl: string | null;
   titleAr: string | null;
-  /** العنوان بالإنجليزية — اختياري (27 نوفمبر 2026) */
+  /** العنوان بالإنجليزية — إلزامي ما دام العنوان العربي مكتوباً (19 ديسمبر 2026) */
   titleEn: string | null;
   sort: number;
   startsAt: string | null;
@@ -90,6 +91,9 @@ export default function AdminStorefrontPage() {
   const [draft, setDraft] = useState({ placement: 'home_hero', titleAr: '', titleEn: '', linkUrl: '/shops', imageKey: '', imageUrl: '', startsAt: '', endsAt: '' });
   const [showNew, setShowNew] = useState(false);
   const fe = useFieldErrors<BannerKey>();
+  // لافتة محفوظة بلا عنوان إنجليزي (قبل 19 ديسمبر 2026): خانته في صفّها — لا تعديل للافتة هنا، فلولاها
+  // من أخفى لافتة قديمة لا يقدر يُظهرها. show = فُتحت من زرّ «ظاهرة» فتُظهَر مع الحفظ
+  const [fix, setFix] = useState<{ id: string; titleEn: string; show: boolean; error?: string | undefined } | null>(null);
   /** تعديل خانة في «لافتة جديدة» يمحو خطأها */
   const edit = (key: BannerKey, patch: Partial<typeof draft>) => {
     fe.clear(key);
@@ -101,6 +105,23 @@ export default function AdminStorefrontPage() {
       const json = await sendFile(fe, 'imageKey', () => api<{ imageKey: string; imageUrl: string }>('/admin/banners/image', { method: 'POST', file }));
       setDraft((d) => ({ ...d, imageKey: json.imageKey, imageUrl: json.imageUrl }));
     }, t('رُفعت الصورة.', 'Image uploaded.'));
+  };
+
+  const patchBanner = (b: Banner, patch: Partial<Pick<Banner, 'titleEn' | 'isActive'>>) =>
+    api(`/admin/banners/${b.id}`, {
+      method: 'PATCH',
+      body: { placement: b.placement, imageKey: b.imageKey, linkUrl: b.linkUrl, titleAr: b.titleAr, titleEn: b.titleEn, sort: b.sort, startsAt: b.startsAt, endsAt: b.endsAt, isActive: b.isActive, ...patch },
+    });
+
+  const saveFix = (b: Banner) => {
+    if (!fix) return;
+    const problem = englishProblem('bannerTitle', b.titleAr, fix.titleEn, t);
+    if (problem) return setFix({ ...fix, error: problem });
+    void act.run(async () => {
+      await patchBanner(b, { titleEn: fix.titleEn.trim(), ...(fix.show ? { isActive: true } : {}) });
+      setFix(null);
+      banners.reload();
+    }, t('حُفظ العنوان بالإنجليزية.', 'English title saved.'));
   };
 
   const saveFeatured = (ids: string[]) =>
@@ -123,7 +144,8 @@ export default function AdminStorefrontPage() {
   const term = fold(q.trim());
   // الخادم صفّى وبحث؛ والشرط نفسه هنا يُخفي صفوف التصفية السابقة ما دامت الصفحة الجديدة في الطريق
   // (تبقى على الشاشة حتى تصل). بالتوحيد نفسه، وإلا أخفى «الاولى» ما وجده الخادم من «الأولى»
-  const shown = all.items.filter(test).filter((b) => !term || fold(b.titleAr ?? '').includes(term));
+  // بالعنوان العربي أو الإنجليزي — كالخادم (19 ديسمبر 2026)
+  const shown = all.items.filter(test).filter((b) => !term || fold(b.titleAr ?? '').includes(term) || (b.titleEn ?? '').toLowerCase().includes(q.trim().toLowerCase()));
   const { counts, placements: perPlacement } = all;
   const none = counts.all === 0;
 
@@ -206,8 +228,8 @@ export default function AdminStorefrontPage() {
             </label>
             <label className="field">
               <span className="field__label">
-                {t('العنوان بالإنجليزية', 'Title in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
+                {/* إلزامي ما دام العربي مكتوباً (19 ديسمبر 2026) */}
+                {draft.titleAr.trim() ? t('العنوان بالإنجليزية *', 'Title in English *') : t('العنوان بالإنجليزية', 'Title in English')}
               </span>
               <ClearableInput
                 className="field__control"
@@ -216,6 +238,7 @@ export default function AdminStorefrontPage() {
                 maxLength={120}
                 value={draft.titleEn}
                 onChange={(e) => edit('titleEn', { titleEn: e.target.value })}
+                aria-required={!!draft.titleAr.trim()}
                 {...invalidProps('banner-title-en', err('titleEn'))}
               />
               <FieldError id="banner-title-en" message={err('titleEn')} />
@@ -269,6 +292,13 @@ export default function AdminStorefrontPage() {
               disabled={act.busy || !draft.imageKey || backwards}
               onClick={() =>
                 void act.run(async () => {
+                  // عنوان عربي بلا إنجليزي يُمنع هنا كما يرفضه الخادم، والخطأ تحت خانة الإنجليزي
+                  const problem = englishProblem('bannerTitle', draft.titleAr, draft.titleEn, t);
+                  if (problem) {
+                    fe.set('titleEn', problem);
+                    fe.focusFirst();
+                    throw new Error('');
+                  }
                   await sendForm(fe, BANNER_KEYS, t('تعذّر نشر اللافتة.', "Couldn't publish the banner."), () =>
                     api('/admin/banners', {
                       method: 'POST',
@@ -344,6 +374,48 @@ export default function AdminStorefrontPage() {
                         <span className="ac2-cell">
                           <span className="ac2-cell__main">{textIn(locale, b.titleAr, b.titleEn) ?? '—'}</span>
                           <span className="ac2-cell__sub num">{b.linkUrl ?? '—'}</span>
+                          {fix?.id === b.id ? (
+                            <form
+                              className="ac2-fixen"
+                              noValidate
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                saveFix(b);
+                              }}
+                            >
+                              <label className="field">
+                                <span className="field__label">{t('العنوان بالإنجليزية *', 'Title in English *')}</span>
+                                <input
+                                  className="field__control"
+                                  dir="ltr"
+                                  lang="en"
+                                  maxLength={120}
+                                  autoFocus
+                                  aria-required
+                                  value={fix.titleEn}
+                                  onChange={(e) => setFix({ ...fix, titleEn: e.target.value, error: undefined })}
+                                  {...invalidProps('banner-fix-en', fix.error)}
+                                />
+                                <FieldError id="banner-fix-en" message={fix.error} />
+                              </label>
+                              <span className="ac2-fixen__actions">
+                                <button type="submit" className="btn btn--primary btn--sm" disabled={act.busy}>
+                                  {fix.show ? t('احفظ وأظهر', 'Save and show') : t('احفظ', 'Save')}
+                                </button>
+                                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFix(null)}>
+                                  {t('إلغاء', 'Cancel')}
+                                </button>
+                              </span>
+                            </form>
+                          ) : englishProblem('bannerTitle', b.titleAr, b.titleEn, t) ? (
+                            <button
+                              type="button"
+                              className="btn btn--secondary btn--sm ac2-fixen__open"
+                              onClick={() => setFix({ id: b.id, titleEn: b.titleEn ?? '', show: false })}
+                            >
+                              {t('أضف العنوان بالإنجليزية', 'Add English title')}
+                            </button>
+                          ) : null}
                         </span>
                       </span>
                     </td>
@@ -355,8 +427,8 @@ export default function AdminStorefrontPage() {
                       <span className="ac2-sortcell">
                         {b.sort}
                         {([
-                          ['up', t(`انقل ${b.titleAr ?? 'اللافتة'} للأعلى`, `Move ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'} up`)],
-                          ['down', t(`انقل ${b.titleAr ?? 'اللافتة'} للأسفل`, `Move ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'} down`)],
+                          ['up', t(`انقل ${b.titleAr ?? b.titleEn ?? 'اللافتة'} للأعلى`, `Move ${b.titleEn ?? 'banner'} up`)],
+                          ['down', t(`انقل ${b.titleAr ?? b.titleEn ?? 'اللافتة'} للأسفل`, `Move ${b.titleEn ?? 'banner'} down`)],
                         ] as const).map(([direction, label]) => (
                           <button
                             key={direction}
@@ -386,17 +458,17 @@ export default function AdminStorefrontPage() {
                         role="switch"
                         className="ac2-switch"
                         aria-checked={b.isActive}
-                        aria-label={t(`إظهار ${b.titleAr ?? 'اللافتة'}`, `Show ${textIn('en', b.titleAr, b.titleEn) ?? 'banner'}`)}
+                        aria-label={t(`إظهار ${b.titleAr ?? b.titleEn ?? 'اللافتة'}`, `Show ${b.titleEn ?? 'banner'}`)}
                         disabled={act.busy}
-                        onClick={() =>
+                        onClick={() => {
+                          // إظهار لافتة بلا إنجليزي يطلبه في صفّها — الخادم يرفضه بلاه
+                          const problem = b.isActive ? undefined : englishProblem('bannerTitle', b.titleAr, b.titleEn, t);
+                          if (problem) return setFix({ id: b.id, titleEn: b.titleEn ?? '', show: true, error: problem });
                           void act.run(async () => {
-                            await api(`/admin/banners/${b.id}`, {
-                              method: 'PATCH',
-                              body: { placement: b.placement, imageKey: b.imageKey, linkUrl: b.linkUrl, titleAr: b.titleAr, titleEn: b.titleEn, sort: b.sort, startsAt: b.startsAt, endsAt: b.endsAt, isActive: !b.isActive },
-                            });
+                            await patchBanner(b, { isActive: !b.isActive });
                             banners.reload();
-                          })
-                        }
+                          });
+                        }}
                       />
                     </td>
                   </tr>

@@ -351,6 +351,8 @@ export default function VendorRegisterPage() {
             <div className="grid-2">
               <TextInput
                 label={t('اسم المتجر بالعربية', 'Shop name in Arabic')}
+                dir="rtl"
+                lang="ar"
                 required
                 maxLength={80}
                 error={fe.of('nameAr')}

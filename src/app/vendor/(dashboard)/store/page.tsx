@@ -10,6 +10,7 @@ import { useLocale, useT } from '@/components/locale';
 import { ImageCropDialog, type CropKind } from '@/components/image-crop';
 import { nameIn, textIn, type Translate } from '@/lib/i18n';
 import { useUnsavedCheck } from '@/lib/unsaved';
+import { englishPairError } from '@/lib/english-required';
 
 const MAX = 2000;
 /** حدود الخادم نفسها (vendors/infrastructure/store-images) — تُفحص هنا قبل القصّ لا بدلاً منه */
@@ -17,6 +18,13 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const TEXT_KEYS = ['descriptionAr', 'descriptionEn', 'shippingPolicyAr', 'returnPolicyAr', 'shippingPolicyEn', 'returnPolicyEn'] as const;
 type TextKey = (typeof TEXT_KEYS)[number];
+
+/** كل خانة عربية وإنجليزيها ورسالة نقصه — رسائل الخادم نفسها (common/english-text.ts) */
+const ENGLISH_PAIRS: readonly (readonly [TextKey, TextKey, readonly [string, string]])[] = [
+  ['descriptionAr', 'descriptionEn', ['اكتب وصف المتجر بالإنجليزية.', 'Enter the shop description in English.']],
+  ['shippingPolicyAr', 'shippingPolicyEn', ['اكتب سياسة الشحن بالإنجليزية.', 'Enter the shipping policy in English.']],
+  ['returnPolicyAr', 'returnPolicyEn', ['اكتب سياسة الإرجاع بالإنجليزية.', 'Enter the return policy in English.']],
+];
 
 /**
  * VD-05 — ملف المتجر.
@@ -85,6 +93,20 @@ export default function StorePage() {
     setBusy(true);
     setFailure(null);
     fe.reset();
+    // الفحص نفسه الذي في الخادم (common/english-text.ts) وبرسائله — يمنع الإرسال والخطأ تحت خانة الإنجليزي
+    let blocked = false;
+    for (const [ar, en, message] of ENGLISH_PAIRS) {
+      const problem = englishPairError(values[ar], values[en], message);
+      if (problem) {
+        fe.set(en, t(...problem));
+        blocked = true;
+      }
+    }
+    if (blocked) {
+      setBusy(false);
+      fe.focusFirst();
+      return;
+    }
     try {
       set(await api<Onboarding>('/vendor/onboarding/profile', { method: 'PATCH', body: values }));
       setSaved(true);
@@ -96,6 +118,7 @@ export default function StorePage() {
     }
   }
 
+  const englishHint = t('إلزامي ما دام العربي مكتوباً — يراه الزائر بالإنجليزية.', 'Required whenever the Arabic is filled — visitors browsing in English see it.');
   const since = data.approvedAt ? new Date(data.approvedAt).getFullYear() : null;
   const logo = mediaUrl(data.logoUrl);
   const cover = mediaUrl(data.coverUrl);
@@ -202,38 +225,49 @@ export default function StorePage() {
               {t('الوصف والسياسات', 'Description and policies')}
             </h2>
 
-            <div className="vo-count" data-near={values.descriptionAr.length > MAX * 0.9}>
+            {/*
+              كل خانة عربية وجنبها إنجليزيها في السطر نفسه (19 ديسمبر 2026): «كل خانة بدها كتابة عربي حط جنبها
+              خانة اجبارية للانجليزي». الإنجليزي إلزامي ما دام العربي مكتوباً، ويراه زائر الموقع بالإنجليزية
+            */}
+            <div className="grid-2">
+              <div className="vo-count" data-near={values.descriptionAr.length > MAX * 0.9}>
+                <TextArea
+                  label={t('الوصف بالعربية', 'Description in Arabic')}
+                  dir="rtl"
+                  lang="ar"
+                  hint={`${values.descriptionAr.length} / ${MAX}`}
+                  maxLength={MAX}
+                  rows={3}
+                  error={fe.of('descriptionAr')}
+                  value={values.descriptionAr}
+                  onChange={(e) => {
+                    fe.clear('descriptionAr');
+                    setForm({ ...values, descriptionAr: e.target.value });
+                  }}
+                />
+              </div>
               <TextArea
-                label={t('الوصف بالعربية', 'Description in Arabic')}
-                hint={`${values.descriptionAr.length} / ${MAX}`}
+                label={t('الوصف بالإنجليزية *', 'Description in English *')}
+                hint={englishHint}
+                aria-required={!!values.descriptionAr.trim()}
+                dir="ltr"
+                lang="en"
                 maxLength={MAX}
                 rows={3}
-                error={fe.of('descriptionAr')}
-                value={values.descriptionAr}
+                error={fe.of('descriptionEn')}
+                value={values.descriptionEn}
                 onChange={(e) => {
-                  fe.clear('descriptionAr');
-                  setForm({ ...values, descriptionAr: e.target.value });
+                  fe.clear('descriptionEn');
+                  setForm({ ...values, descriptionEn: e.target.value });
                 }}
               />
             </div>
 
-            <TextArea
-              label={t('الوصف بالإنجليزية', 'Description in English')}
-              optional
-              dir="ltr"
-              maxLength={MAX}
-              rows={2}
-              error={fe.of('descriptionEn')}
-              value={values.descriptionEn}
-              onChange={(e) => {
-                fe.clear('descriptionEn');
-                setForm({ ...values, descriptionEn: e.target.value });
-              }}
-            />
-
             <div className="grid-2">
               <TextArea
                 label={t('سياسة الشحن', 'Shipping policy')}
+                dir="rtl"
+                lang="ar"
                 maxLength={MAX}
                 rows={2}
                 error={fe.of('shippingPolicyAr')}
@@ -244,22 +278,9 @@ export default function StorePage() {
                 }}
               />
               <TextArea
-                label={t('سياسة الإرجاع', 'Return policy')}
-                maxLength={MAX}
-                rows={2}
-                error={fe.of('returnPolicyAr')}
-                value={values.returnPolicyAr}
-                onChange={(e) => {
-                  fe.clear('returnPolicyAr');
-                  setForm({ ...values, returnPolicyAr: e.target.value });
-                }}
-              />
-            </div>
-            {/* نسختا السياستين بالإنجليزية — يراهما زائر الموقع بالإنجليزية، وبلاهما العربي (27 نوفمبر 2026) */}
-            <div className="grid-2">
-              <TextArea
-                label={t('سياسة الشحن بالإنجليزية', 'Shipping policy in English')}
-                optional
+                label={t('سياسة الشحن بالإنجليزية *', 'Shipping policy in English *')}
+                hint={englishHint}
+                aria-required={!!values.shippingPolicyAr.trim()}
                 dir="ltr"
                 lang="en"
                 maxLength={MAX}
@@ -271,9 +292,26 @@ export default function StorePage() {
                   setForm({ ...values, shippingPolicyEn: e.target.value });
                 }}
               />
+            </div>
+
+            <div className="grid-2">
               <TextArea
-                label={t('سياسة الإرجاع بالإنجليزية', 'Return policy in English')}
-                optional
+                label={t('سياسة الإرجاع', 'Return policy')}
+                dir="rtl"
+                lang="ar"
+                maxLength={MAX}
+                rows={2}
+                error={fe.of('returnPolicyAr')}
+                value={values.returnPolicyAr}
+                onChange={(e) => {
+                  fe.clear('returnPolicyAr');
+                  setForm({ ...values, returnPolicyAr: e.target.value });
+                }}
+              />
+              <TextArea
+                label={t('سياسة الإرجاع بالإنجليزية *', 'Return policy in English *')}
+                hint={englishHint}
+                aria-required={!!values.returnPolicyAr.trim()}
                 dir="ltr"
                 lang="en"
                 maxLength={MAX}

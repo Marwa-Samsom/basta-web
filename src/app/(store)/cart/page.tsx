@@ -6,7 +6,7 @@ import { Icon } from '@/components/icons';
 import { useLocale, useT } from '@/components/locale';
 import { Alert, EmptyState, PageHead } from '@/components/ui';
 import { cartApi, type CartLine, type CartView } from '@/lib/cart';
-import { nameIn, type Locale } from '@/lib/i18n';
+import { nameIn, textIn, type Locale } from '@/lib/i18n';
 import { imageUrl } from '@/lib/storefront';
 import { useReturnTick } from '@/lib/fresh';
 
@@ -381,7 +381,7 @@ function CartRow({ line: l, busy, onQty }: { line: CartLine; busy: boolean; onQt
 
       <div className="sp-line__body">
         <span className="sp-line__name">{nameIn(locale, l)}</span>
-        {l.variantLabel ? <span className="sp-line__variant">{l.variantLabel}</span> : null}
+        {textIn(locale, l.variantLabel, l.variantLabelEn) ? <span className="sp-line__variant">{textIn(locale, l.variantLabel, l.variantLabelEn)}</span> : null}
         {l.priceChanged ? (
           <span className="sp-flag sp-flag--info">
             <Icon name="info" size={13} />

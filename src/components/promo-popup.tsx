@@ -103,13 +103,13 @@ export function PromoPopup({ popup, onClose, onCopy }: { popup: PopupView; onClo
               </span>
               <button type="button" className="btn btn--primary" onClick={() => void copy(popup.cta!.code!)}>
                 <Icon name="copy" size={15} />
-                {copied ? t('نُسخ الرمز', 'Code copied') : ctaLabel(popup.cta, t)}
+                {copied ? t('نُسخ الرمز', 'Code copied') : ctaLabel(popup.cta, t, locale)}
               </button>
             </div>
           ) : popup.cta?.href ? (
             <div className="promo-popup__actions">
               <Link href={popup.cta.href} className="btn btn--primary" onClick={() => finish(true)}>
-                {ctaLabel(popup.cta, t)}
+                {ctaLabel(popup.cta, t, locale)}
               </Link>
             </div>
           ) : null}

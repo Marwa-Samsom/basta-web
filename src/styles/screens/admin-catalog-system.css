@@ -3,8 +3,10 @@
 
 /* ------------------------------------------------------------ هيكل الصفحة */
 
-.ac2-page { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
-.ac2-col { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
+/* عمود واحد لا يزيد عن الصفحة (23 ديسمبر 2026): العمود التلقائي كان يتّسع لأعرض محتواه، فخرجت «الواجهة واللافتات»
+   بالإنجليزية 11 بكسل عن شاشة 320 */
+.ac2-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; align-content: start; }
+.ac2-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; align-content: start; }
 
 /* عمود رئيسي ولوحة جانبية — 340 في الشجرة والإعدادات، 320 في الصرف */
 .ac2-split {
@@ -280,6 +282,10 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
 .ac2-sortcell { display: inline-flex; align-items: center; gap: 4px; }
 .ac2-banner { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ac2-flip { transform: rotate(180deg); }
+/* العنوان الإنجليزي الناقص في صفّ اللافتة القديمة (23 ديسمبر 2026) */
+.ac2-fixen { display: grid; gap: var(--space-2); margin-block-start: var(--space-2); max-inline-size: 320px; }
+.ac2-fixen__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ac2-fixen__open { justify-self: start; margin-block-start: var(--space-1); }
 .ac2-preview-img { display: block; max-inline-size: 100%; border-radius: var(--radius-md); border: 1px solid var(--border-default); }
 
 /* ترتيب المنتجات المميّزة */
@@ -336,7 +342,7 @@ fieldset.ac2-divider > legend { float: inline-start; inline-size: 100%; padding:
 }
 .ac2-cellbtn[data-state='reviewed'] { background: var(--success-subtle); border-color: var(--success); color: var(--success-text); }
 .ac2-cellbtn[data-state='unreviewed'] { background: var(--warning-subtle); border-color: var(--warning); color: var(--warning-text); }
-.ac2-cellbtn[data-state='off'] { background: var(--surface-sunken); color: var(--text-faint); }
+.ac2-cellbtn[data-state='off'] { background: var(--surface-sunken); color: var(--text-muted); }
 .ac2-cellbtn[data-state='empty'] { background: transparent; border-style: dashed; color: var(--text-muted); }
 .ac2-cellbtn[data-state='locked'] { background: var(--surface-sunken); color: var(--text-muted); }
 .ac2-cellbtn[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--text-on-brand); border-style: solid; }
