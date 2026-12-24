@@ -83,9 +83,14 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
     const tab = window.open('', '_blank');
     if (tab) tab.opener = null;
     const ok = await act.run(async () => {
-      const blob = await apiBlob(`/admin/vendors/${id}/documents/${docIdValue}`);
+      const raw = await apiBlob(`/admin/vendors/${id}/documents/${docIdValue}`);
+      // لا نثق بنوع الاستجابة: نعيد تغليف الـ blob بنوع من قائمة بيضاء، وما سواه تنزيل لا
+      // عرض — رابط الـ blob يرث نطاق اللوحة، فلو فُسِّر ملفٌ كصفحة صار ناقل XSS فيها (M2)
+      const INLINE = ['application/pdf', 'image/jpeg', 'image/png'];
+      const inline = INLINE.includes(raw.type);
+      const blob = new Blob([raw], { type: inline ? raw.type : 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
-      if (tab && !tab.closed) {
+      if (inline && tab && !tab.closed) {
         tab.location.href = url;
       } else {
         const a = document.createElement('a');
@@ -94,6 +99,8 @@ export default function AdminVendorPage({ params }: { params: Promise<{ id: stri
         document.body.appendChild(a);
         a.click();
         a.remove();
+        // التبويب الفارغ لا يلزم حين نزّلنا الملف بدل عرضه
+        if (tab && !tab.closed) tab.close();
       }
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     });

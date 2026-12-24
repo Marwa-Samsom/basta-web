@@ -13,9 +13,10 @@ import { media, useAction, useAdminList } from '@/lib/admin';
 import { isoToZonedInput, nameIn, textIn, zonedInputToIso } from '@/lib/i18n';
 import { when } from '@/lib/orders';
 import { useFieldErrors } from '@/lib/field-errors';
+import { englishProblem } from '@/lib/english-required';
 
-type FormKey = 'titleAr' | 'bodyAr' | 'titleEn' | 'bodyEn' | 'imageKey' | 'ctaLabel' | 'ctaPath' | 'audience' | 'startsAt' | 'endsAt';
-const FORM_KEYS: readonly FormKey[] = ['titleAr', 'bodyAr', 'titleEn', 'bodyEn', 'imageKey', 'ctaLabel', 'ctaPath', 'audience', 'startsAt', 'endsAt'];
+type FormKey = 'titleAr' | 'bodyAr' | 'titleEn' | 'bodyEn' | 'imageKey' | 'ctaLabel' | 'ctaLabelEn' | 'ctaPath' | 'audience' | 'startsAt' | 'endsAt';
+const FORM_KEYS: readonly FormKey[] = ['titleAr', 'bodyAr', 'titleEn', 'bodyEn', 'imageKey', 'ctaLabel', 'ctaLabelEn', 'ctaPath', 'audience', 'startsAt', 'endsAt'];
 
 type Status = 'live' | 'scheduled' | 'ended' | 'paused' | 'stopped';
 type Kind = 'admin_vendor' | 'store_visitor';
@@ -25,13 +26,17 @@ interface PopupRow {
   kind: Kind;
   titleAr: string;
   bodyAr: string | null;
-  /** بالإنجليزية · اختياري — إعلان رمز خصم العمولة يكتبه الخادم من الرمز (3 ديسمبر 2026) */
+  /**
+   * بالإنجليزية — العنوان إلزامي، والنصّ والزرّ إن كُتبا بالعربية (19 ديسمبر 2026). إعلان رمز خصم العمولة
+   * يكتبه الخادم من الرمز (3 ديسمبر 2026)
+   */
   titleEn: string | null;
   bodyEn: string | null;
   imageKey: string | null;
   imageUrl: string | null;
   thumbUrl: string | null;
   ctaLabel: string | null;
+  ctaLabelEn?: string | null;
   ctaPath: string | null;
   ctaKind: string | null;
   audience: 'approved' | 'approved_review' | null;
@@ -68,7 +73,7 @@ const QUICK_LINKS = [
   { path: '/vendor/store', label: 'ملف المتجر', en: 'Shop profile' },
 ];
 
-const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaLabel: '', ctaPath: '', audience: 'approved' as 'approved' | 'approved_review', startsAt: '', endsAt: '' };
+const EMPTY = { titleAr: '', bodyAr: '', titleEn: '', bodyEn: '', imageKey: '', imageUrl: '', ctaLabel: '', ctaLabelEn: '', ctaPath: '', audience: 'approved' as 'approved' | 'approved_review', startsAt: '', endsAt: '' };
 
 /** قيمة خانة الوقت من لحظة ISO — بتوقيت المنصّة لا المتصفّح، كالعرض (10 ديسمبر 2026) */
 const toLocalInput = (iso: string | null) => isoToZonedInput(iso);
@@ -121,6 +126,7 @@ export default function AdminAnnouncementsPage() {
         imageKey: p.imageKey ?? '',
         imageUrl: p.imageUrl ?? '',
         ctaLabel: p.ctaLabel ?? '',
+        ctaLabelEn: p.ctaLabelEn ?? '',
         ctaPath: p.ctaPath ?? '',
         audience: p.audience ?? 'approved',
         startsAt: toLocalInput(p.startsAt),
@@ -138,6 +144,7 @@ export default function AdminAnnouncementsPage() {
       bodyEn: v.bodyEn.trim() || null,
       imageKey: v.imageKey || null,
       ctaLabel: v.ctaLabel.trim() || null,
+      ctaLabelEn: v.ctaLabelEn.trim() || null,
       ctaPath: v.ctaPath.trim() || null,
       audience: v.audience,
       // بتوقيت المنصّة لا الجهاز — ما يُكتب هو ما يُعرض (10 ديسمبر 2026)
@@ -145,6 +152,16 @@ export default function AdminAnnouncementsPage() {
       endsAt: zonedInputToIso(v.endsAt),
     };
     void act.run(async () => {
+      // كل خانة عربية مكتوبة لها إنجليزيها (19 ديسمبر 2026) — يُمنع هنا كما يرفضه الخادم، والخطأ تحت خانة الإنجليزي
+      const blocked = fe.replace({
+        titleEn: englishProblem('popupTitle', v.titleAr, v.titleEn, t),
+        bodyEn: englishProblem('popupBody', v.bodyAr, v.bodyEn, t),
+        ctaLabelEn: englishProblem('popupCta', v.ctaLabel, v.ctaLabelEn, t),
+      });
+      if (blocked) {
+        fe.focusFirst();
+        throw new Error('');
+      }
       await sendForm(fe, FORM_KEYS, t('تعذّر حفظ الإعلان.', "Couldn't save the announcement."), () =>
         form.id ? api(`/admin/popups/${form.id}`, { method: 'PATCH', body }) : api('/admin/popups', { method: 'POST', body }),
       );
@@ -249,6 +266,20 @@ export default function AdminAnnouncementsPage() {
               <FieldError id="ann-title" message={err('titleAr')} />
             </label>
             <label className="field ac2-form__wide">
+              <span className="field__label">{t('العنوان بالإنجليزية *', 'Title in English *')}</span>
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={80}
+                value={v.titleEn}
+                onChange={(e) => editField('titleEn', { titleEn: e.target.value })}
+                aria-required
+                {...invalidProps('ann-title-en', err('titleEn'))}
+              />
+              <FieldError id="ann-title-en" message={err('titleEn')} />
+            </label>
+            <label className="field ac2-form__wide">
               <span className="field__label">{t('النصّ (اختياري)', 'Text (optional)')}</span>
               <textarea
                 className="field__control"
@@ -261,26 +292,8 @@ export default function AdminAnnouncementsPage() {
               <FieldError id="ann-body" message={err('bodyAr')} />
             </label>
             <label className="field ac2-form__wide">
-              <span className="field__label">
-                {t('العنوان بالإنجليزية', 'Title in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
-              </span>
-              <ClearableInput
-                className="field__control"
-                dir="ltr"
-                lang="en"
-                maxLength={80}
-                value={v.titleEn}
-                onChange={(e) => editField('titleEn', { titleEn: e.target.value })}
-                {...invalidProps('ann-title-en', err('titleEn'))}
-              />
-              <FieldError id="ann-title-en" message={err('titleEn')} />
-            </label>
-            <label className="field ac2-form__wide">
-              <span className="field__label">
-                {t('النصّ بالإنجليزية', 'Text in English')}
-                <span className="field__optional">{t(' · اختياري', ' · optional')}</span>
-              </span>
+              {/* إلزامي ما دام النصّ العربي مكتوباً (19 ديسمبر 2026) */}
+              <span className="field__label">{v.bodyAr.trim() ? t('النصّ بالإنجليزية *', 'Text in English *') : t('النصّ بالإنجليزية', 'Text in English')}</span>
               <textarea
                 className="field__control"
                 dir="ltr"
@@ -289,6 +302,7 @@ export default function AdminAnnouncementsPage() {
                 maxLength={500}
                 value={v.bodyEn}
                 onChange={(e) => editField('bodyEn', { bodyEn: e.target.value })}
+                aria-required={!!v.bodyAr.trim()}
                 {...invalidProps('ann-body-en', err('bodyEn'))}
               />
               <FieldError id="ann-body-en" message={err('bodyEn')} />
@@ -324,6 +338,22 @@ export default function AdminAnnouncementsPage() {
                 {...invalidProps('ann-cta-label', err('ctaLabel'))}
               />
               <FieldError id="ann-cta-label" message={err('ctaLabel')} />
+            </label>
+            <label className="field">
+              {/* إلزامي ما دام نصّ الزرّ العربي مكتوباً (19 ديسمبر 2026) */}
+              <span className="field__label">{v.ctaLabel.trim() ? t('نصّ الزرّ بالإنجليزية *', 'Button text in English *') : t('نصّ الزرّ بالإنجليزية', 'Button text in English')}</span>
+              <ClearableInput
+                className="field__control"
+                dir="ltr"
+                lang="en"
+                maxLength={30}
+                value={v.ctaLabelEn}
+                placeholder="Open the wallet"
+                onChange={(e) => editField('ctaLabelEn', { ctaLabelEn: e.target.value })}
+                aria-required={!!v.ctaLabel.trim()}
+                {...invalidProps('ann-cta-label-en', err('ctaLabelEn'))}
+              />
+              <FieldError id="ann-cta-label-en" message={err('ctaLabelEn')} />
             </label>
             <label className="field">
               <span className="field__label">{t('رابط الزرّ (مسار داخلي)', 'Button link (internal path)')}</span>
@@ -439,7 +469,7 @@ export default function AdminAnnouncementsPage() {
                         ) : null}
                         <span className="ac2-cell__sub">{p.ctaLabel ? (
                             <>
-                              <span data-ugc>{p.ctaLabel}</span>
+                              <span data-ugc>{textIn(locale, p.ctaLabel, p.ctaLabelEn)}</span>
                               {p.ctaPath ? ` ${t('←', '→')} ${p.ctaPath}` : ''}
                             </>
                           ) : (

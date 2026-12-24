@@ -44,7 +44,7 @@ export function addToCompare(item: CompareItem): AddResult {
   const list = compareList.read();
   if (list.some((x) => x.slug === item.slug)) return 'exists';
   if (list.length >= COMPARE_MAX) return 'full';
-  compareList.write([...list, { slug: item.slug, nameAr: item.nameAr, thumb: item.thumb }]);
+  compareList.write([...list, { slug: item.slug, nameAr: item.nameAr, nameEn: item.nameEn ?? null, thumb: item.thumb }]);
   return 'added';
 }
 

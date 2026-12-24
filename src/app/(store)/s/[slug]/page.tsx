@@ -7,7 +7,7 @@ import { pageCurrency } from '@/lib/currency-server';
 import { formatDate, nameIn, textIn, translator } from '@/lib/i18n';
 import { pageLocale } from '@/lib/i18n-server';
 import { getShop, imageUrl, num } from '@/lib/storefront';
-import { JsonLd, SITE_URL, shopJsonLd } from '@/lib/seo';
+import { JsonLd, localeAlternates, shopJsonLd } from '@/lib/seo';
 
 type Params = { params: Promise<{ slug: string }> };
 type Props = Params & { searchParams: Promise<Record<string, string | undefined>> };
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     description: (locale === 'en' && shop.vendor.descriptionEn ? shop.vendor.descriptionEn : shop.vendor.descriptionAr)?.slice(0, 160) ?? t(`متجر ${shop.vendor.nameAr} على بسطة`, `${name} on Basta`),
     // المعلَّق يُعرض ولا يُفهرس: الرابط لا ينكسر، ولا يظهر في محرّكات البحث
     ...(shop.vendor.isSuspended ? { robots: { index: false, follow: false } } : {}),
-    alternates: { canonical: `${SITE_URL}/s/${encodeURIComponent(shop.vendor.slug)}` },
+    alternates: localeAlternates(locale, `/s/${encodeURIComponent(shop.vendor.slug)}`),
   };
 }
 
@@ -61,7 +61,7 @@ export default async function ShopPage({ params, searchParams }: Props) {
 
   return (
     <div className="sd-shop">
-      {vendor.isSuspended ? null : <JsonLd data={shopJsonLd(shop)} />}
+      {vendor.isSuspended ? null : <JsonLd data={shopJsonLd(shop, locale)} />}
       <div className="sd-shop__cover" aria-hidden data-filled={cover ? true : undefined}>
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element

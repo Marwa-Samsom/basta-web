@@ -25,7 +25,7 @@ import {
   type SubOrderView,
 } from '@/lib/orders';
 import { regionName } from '@/lib/places';
-import { localized } from '@/lib/i18n';
+import { localized, textIn } from '@/lib/i18n';
 import { useLocale, useT } from '@/components/locale';
 import { useReturnTick } from '@/lib/fresh';
 import { useFieldErrors } from '@/lib/field-errors';
@@ -406,7 +406,7 @@ export default function VendorOrderPage({ params }: { params: Promise<{ id: stri
                   <span className="vm-line__main">
                     <span className="vm-line__name">
                       {itemName(locale, i)}
-                      {i.variantLabelSnapshot ? <span className="vm-line__variant"> · {i.variantLabelSnapshot}</span> : null}
+                      {textIn(locale, i.variantLabelSnapshot, i.variantLabelSnapshotEn) ? <span className="vm-line__variant"> · {textIn(locale, i.variantLabelSnapshot, i.variantLabelSnapshotEn)}</span> : null}
                     </span>
                     <span className="num vm-line__sku">{i.skuSnapshot}</span>
                   </span>

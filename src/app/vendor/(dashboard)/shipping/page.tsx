@@ -17,6 +17,7 @@ import { useLocale, useT } from '@/components/locale';
 import { nameIn, type Locale, type Translate } from '@/lib/i18n';
 import { useReturnTick } from '@/lib/fresh';
 import { useUnsavedCheck } from '@/lib/unsaved';
+import { ENGLISH_TEXT_LETTERS, notEnglishFor } from '@/lib/english-required';
 
 type Method = 'flat' | 'by_weight' | 'free_over';
 
@@ -600,6 +601,12 @@ function ZoneEditor({
     // الاسم الناقص والتغطية الفارغة كلٌّ على خانته معاً — لا واحد ثم الآخر بعد تصحيحه
     const missing = fe.replace({
       ...(name.trim().length < 2 ? { nameAr: t('اكتب اسماً للمنطقة — حرفان على الأقل.', 'Enter a zone name — at least 2 characters.') } : {}),
+      // الاسم بالإنجليزية إلزامي وبحروف إنجليزية (19 ديسمبر 2026) — رسالتا الخادم نفسهما (common/english-text.ts)
+      ...(!nameEn.trim()
+        ? { nameEn: t('اكتب اسم المنطقة بالإنجليزية.', 'Enter the zone name in English.') }
+        : notEnglishFor(name, nameEn)
+          ? { nameEn: t(...ENGLISH_TEXT_LETTERS) }
+          : {}),
       ...(all.length === 0 ? { regions: t('اختر بلداً للتغطية ثم اضغط «أضف إلى التغطية».', 'Choose a country to cover, then press “Add to coverage”.') } : {}),
     });
     if (missing) return fe.focusFirst();
@@ -684,31 +691,34 @@ function ZoneEditor({
           </h2>
           <span className="vx-card__sub">{zone ? t('تحرير المنطقة', 'Edit zone') : t('تُحفظ مفعّلة بتسعيرتها الأولى', 'Saved as active with its first rate')}</span>
         </div>
-        <TextInput
-          label={t('اسم المنطقة', 'Zone name')}
-          value={name}
-          maxLength={80}
-          error={fe.of('nameAr')}
-          onChange={(e) => {
-            fe.clear('nameAr');
-            setName(e.target.value);
-          }}
-          placeholder={t('الرياض الكبرى', 'Greater Riyadh')}
-        />
-        <TextInput
-          label={t('اسم المنطقة بالإنجليزية', 'Zone name in English')}
-          optional
-          dir="ltr"
-          lang="en"
-          value={nameEn}
-          maxLength={80}
-          error={fe.of('nameEn')}
-          onChange={(e) => {
-            fe.clear('nameEn');
-            setNameEn(e.target.value);
-          }}
-          placeholder="Greater Riyadh"
-        />
+        {/* الاسمان في سطر واحد: العربي وجنبه الإنجليزي الإلزامي (19 ديسمبر 2026) */}
+        <div className="grid-2">
+          <TextInput
+            label={t('اسم المنطقة', 'Zone name')}
+            value={name}
+            maxLength={80}
+            error={fe.of('nameAr')}
+            onChange={(e) => {
+              fe.clear('nameAr');
+              setName(e.target.value);
+            }}
+            placeholder={t('الرياض الكبرى', 'Greater Riyadh')}
+          />
+          <TextInput
+            label={t('اسم المنطقة بالإنجليزية *', 'Zone name in English *')}
+            aria-required
+            dir="ltr"
+            lang="en"
+            value={nameEn}
+            maxLength={80}
+            error={fe.of('nameEn')}
+            onChange={(e) => {
+              fe.clear('nameEn');
+              setNameEn(e.target.value);
+            }}
+            placeholder="Greater Riyadh"
+          />
+        </div>
         <CoverageEditor regions={regions} onChange={setRegions} row={cover} onRow={setCover} error={fe.of('regions')} onEdit={() => fe.clear('regions')} />
 
         {!zone ? (

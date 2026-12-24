@@ -831,6 +831,14 @@ put('/admin/notifications/templates/:event/:channel', (req) => {
     const tpl = e.templates.find((x) => x.channel === channel);
     if (tpl) Object.assign(tpl, { subject, body, isEnabled }, stamp);
     else e.templates.push({ channel, subject, body, isEnabled, ...stamp });
+    // النسخة الإنجليزية تُحفظ مع العربية في الطلب نفسه حين تُطلب (#264)
+    if ('bodyEn' in b || 'subjectEn' in b) {
+      const bodyEn = str(b['bodyEn']);
+      const subjectEn = strOrNull(b['subjectEn']);
+      const tplEn = e.templatesEn.find((x) => x.channel === channel);
+      if (tplEn) Object.assign(tplEn, { subject: subjectEn, body: bodyEn }, stamp);
+      else e.templatesEn.push({ channel, subject: subjectEn, body: bodyEn, ...stamp });
+    }
   }
   audit('notification_template.save', 'NotificationTemplate', `${e.code}:${channel}`, null, { subject, locale: b['locale'] ?? 'ar' });
   save();

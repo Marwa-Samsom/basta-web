@@ -29,6 +29,7 @@ export interface CartLine {
   nameAr: string;
   nameEn?: string | null;
   variantLabel: string | null;
+  variantLabelEn: string | null;
   imageKey: string | null;
   qty: number;
   available: number;

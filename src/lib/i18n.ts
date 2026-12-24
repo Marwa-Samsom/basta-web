@@ -13,6 +13,23 @@ export type Locale = 'ar' | 'en';
 export const LOCALE_COOKIE = 'basta.lang';
 export const DEFAULT_LOCALE: Locale = 'ar';
 
+/**
+ * معامل اللغة في الرابط (19 ديسمبر 2026) — تقرير تدقيق اللغتين: الكوكي وحده لا ينتقل مع رابط يُشارَك، فرابط
+ * صفحة إنجليزية كان يفتح عربياً لمن ليس عنده كوكي. «?lang=en» لمن لم يختر لغة بعد (proxy.ts)، والصفحة الإنجليزية
+ * تحمله في شريط العنوان (LocaleInUrl) فيُنسخ معها. العربية الافتراضية بلا معامل.
+ */
+export const LOCALE_PARAM = 'lang';
+
+/** الرابط نفسه بلغة معيّنة: العربية بلا معامل، والإنجليزية بـ ?lang=en — لروابط hreflang */
+export function hrefIn(locale: Locale, path: string): string {
+  const [base, query = ''] = path.split('?') as [string, string?];
+  const params = new URLSearchParams(query);
+  params.delete(LOCALE_PARAM);
+  if (locale !== DEFAULT_LOCALE) params.set(LOCALE_PARAM, locale);
+  const q = params.toString();
+  return q ? `${base}?${q}` : base;
+}
+
 export const isLocale = (value: unknown): value is Locale => value === 'ar' || value === 'en';
 
 export const dirOf = (locale: Locale): 'rtl' | 'ltr' => (locale === 'ar' ? 'rtl' : 'ltr');

@@ -20,7 +20,8 @@ import '@/styles/demo-bar.css';
 import { ConfirmProvider } from '@/components/confirm';
 import { DemoBar } from '@/components/demo-bar';
 import { IconSprite } from '@/components/icons';
-import { LocaleProvider } from '@/components/locale';
+import { Suspense } from 'react';
+import { LocaleInUrl, LocaleProvider } from '@/components/locale';
 import { SessionExpiredRedirect } from '@/components/session-expired';
 import { ServiceWorkerRegister } from '@/components/sw-register';
 import { dirOf } from '@/lib/i18n';
@@ -73,6 +74,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <ConfirmProvider>{children}</ConfirmProvider>
           <SessionExpiredRedirect />
           <ServiceWorkerRegister />
+          {/* useSearchParams يطلب Suspense — وحوله وحده فلا تتأثر الصفحة */}
+          <Suspense fallback={null}>
+            <LocaleInUrl />
+          </Suspense>
         </LocaleProvider>
       </body>
     </html>

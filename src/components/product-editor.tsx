@@ -16,6 +16,7 @@ import { useOnboarding } from '@/lib/vendor';
 import { formatMoney, minorUnitDigits, readAmount } from '@/lib/money';
 import { localized, nameIn, valueIn, type Locale } from '@/lib/i18n';
 import { ENGLISH_NAME_LETTERS, notEnglishName } from '@/lib/english-name';
+import { englishPairError } from '@/lib/english-required';
 import { splitApiError, useFieldErrors, type FieldErrors } from '@/lib/field-errors';
 import {
   PRODUCT_STATUS,
@@ -83,6 +84,13 @@ type EditorField =
   | `v-${number}-opt-${string}`
   | `attr-${string}`;
 const PRODUCT_FIELDS: readonly string[] = ['nameAr', 'nameEn', 'vendorCategoryId', 'descriptionAr', 'descriptionEn'];
+
+/**
+ * كل نصّ عربي يحمل إنجليزيه (قرار صاحبة المشروع 19 ديسمبر 2026): الوصف وقيمة المواصفة النصّية — بنصّ الخادم
+ * نفسه (apps/api/src/common/english-text.ts)، فيُقال السبب تحت الخانة قبل الإرسال
+ */
+const DESCRIPTION_EN_REQUIRED = ['اكتب وصف المنتج بالإنجليزية.', 'Enter the product description in English.'] as const;
+const SPEC_EN_REQUIRED = ['اكتب قيمة المواصفة بالإنجليزية.', 'Enter the specification value in English.'] as const;
 const VARIANT_COLS: readonly string[] = ['sku', 'price', 'compareAtPrice', 'stock', 'lowStockThreshold', 'barcode', 'weightGrams'];
 
 /**
@@ -93,8 +101,10 @@ function editorFieldOf(path: string, attrIds: readonly string[]): EditorField | 
   if (PRODUCT_FIELDS.includes(path)) return path as EditorField;
   const variant = /^variants\.(\d+)\.(\w+)$/.exec(path);
   if (variant && VARIANT_COLS.includes(variant[2]!)) return `v-${Number(variant[1])}-${variant[2] as VariantCol}`;
-  const attr = /^attributes\.(\d+)\./.exec(path);
+  const attr = /^attributes\.(\d+)\.(\w+)/.exec(path);
   const id = attr ? attrIds[Number(attr[1])] : undefined;
+  // نصّ المواصفة الإنجليزي خانة مستقلّة تحت العربية — خطؤه تحتها لا تحت العربي
+  if (id && attr?.[2] === 'textEn') return `attr-en-${id}`;
   return id ? `attr-${id}` : null;
 }
 
@@ -457,6 +467,14 @@ export function ProductEditor({ productId }: { productId?: string }) {
     if (!en) found.nameEn = t('اكتب اسم المنتج بالإنجليزية.', 'Enter the product name in English.');
     else if (en.length < 2) found.nameEn = t('الاسم بالإنجليزية: حرفان على الأقل.', 'English name: at least 2 characters.');
     else if (notEnglishName(en)) found.nameEn = t(...ENGLISH_NAME_LETTERS);
+    // الوصف العربي المكتوب يحمل إنجليزيه (19 ديسمبر 2026)، وكذلك كل مواصفة نصّية مملوءة
+    const descEn = englishPairError(form.descriptionAr, form.descriptionEn, DESCRIPTION_EN_REQUIRED);
+    if (descEn) found.descriptionEn = t(...descEn);
+    for (const attr of attributes) {
+      if (attr.inputType !== 'text' || attr.isVariantAxis) continue;
+      const specEn = englishPairError(attrValues[attr.attributeId] ?? '', attrValuesEn[attr.attributeId] ?? '', SPEC_EN_REQUIRED);
+      if (specEn) found[`attr-en-${attr.attributeId}`] = t(...specEn);
+    }
     // لا منتج بلا فئة (18 أكتوبر 2026) — والقديم بلا فئة يُصنَّف عند أوّل حفظ
     if (!form.vendorCategoryId) {
       found.vendorCategoryId = t(
@@ -971,6 +989,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
           >
             <TextArea
               label={t('الوصف بالعربية', 'Description in Arabic')}
+              dir="rtl"
+              lang="ar"
               optional
               rows={5}
               placeholder={t(
@@ -982,18 +1002,20 @@ export function ProductEditor({ productId }: { productId?: string }) {
               onChange={(e) => {
                 setForm({ ...form, descriptionAr: e.target.value });
                 fe.clear('descriptionAr');
+                // العربي الممسوح لا يطلب إنجليزياً
+                if (!e.target.value.trim()) fe.clear('descriptionEn');
               }}
             />
-            {/* يراه المشتري حين يكون الموقع بالإنجليزية؛ الفارغ يُعرض بدله العربي (PARITY-V1) */}
+            {/* يراه المشتري حين يكون الموقع بالإنجليزية — إلزامي ما دام العربي مكتوباً (19 ديسمبر 2026) */}
             <TextArea
-              label={t('الوصف بالإنجليزية', 'Description in English')}
-              optional
+              label={form.descriptionAr.trim() ? t('الوصف بالإنجليزية *', 'Description in English *') : t('الوصف بالإنجليزية', 'Description in English')}
+              optional={!form.descriptionAr.trim()}
               rows={5}
               dir="ltr"
               maxLength={DESCRIPTION_MAX}
               placeholder={t(
-                'يراه المشتري حين يكون الموقع بالإنجليزية — إن تركته فارغاً ظهر الوصف العربي.',
-                'Buyers see it when the site is in English — leave it empty and the Arabic description is shown.',
+                'يراه المشتري حين يكون الموقع بالإنجليزية — مطلوب ما دام الوصف العربي مكتوباً.',
+                'Buyers see it when the site is in English — required whenever the Arabic description is filled in.',
               )}
               error={fe.of('descriptionEn')}
               value={form.descriptionEn}
@@ -1042,9 +1064,15 @@ export function ProductEditor({ productId }: { productId?: string }) {
                     onChange={(value) => {
                       setAttrValues({ ...attrValues, [attr.attributeId]: value });
                       fe.clear(`attr-${attr.attributeId}`);
+                      // العربي الممسوح لا يطلب إنجليزياً — خطأ الإنجليزي يُمحى معه
+                      if (!value.trim()) fe.clear(`attr-en-${attr.attributeId}`);
                     }}
                     valueEn={attrValuesEn[attr.attributeId] ?? ''}
-                    onChangeEn={(value) => setAttrValuesEn({ ...attrValuesEn, [attr.attributeId]: value })}
+                    errorEn={fe.of(`attr-en-${attr.attributeId}`)}
+                    onChangeEn={(value) => {
+                      setAttrValuesEn({ ...attrValuesEn, [attr.attributeId]: value });
+                      fe.clear(`attr-en-${attr.attributeId}`);
+                    }}
                   />
                 ))}
               </div>
@@ -1380,15 +1408,18 @@ function AttrField({
   valueEn,
   onChangeEn,
   error,
+  errorEn,
 }: {
   attr: Attribute;
   value: string;
   onChange: (value: string) => void;
   /** سبب رفض القيمة — إطار أحمر على الخانة (أو مجموعة أزرارها) وسببه تحتها */
   error?: string | undefined;
-  /** نصّ المواصفة بالإنجليزية — للنصّية وحدها */
+  /** نصّ المواصفة بالإنجليزية — للنصّية وحدها، وإلزامي ما دام العربي مكتوباً (19 ديسمبر 2026) */
   valueEn: string;
   onChangeEn: (value: string) => void;
+  /** سبب رفض الإنجليزي — تحت خانته */
+  errorEn?: string | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -1465,16 +1496,22 @@ function AttrField({
       ) : attr.inputType === 'text' ? (
         <>
           <ClearableInput id={id} className="field__control" inputMode="text" {...invalid} value={value} onChange={(e) => onChange(e.target.value)} />
-          {/* القيمة الإنجليزية تظهر للمشتري حين يكون الموقع بالإنجليزية؛ الفارغة يظهر بدلها العربي (PARITY-V2) */}
+          {/* القيمة الإنجليزية تظهر للمشتري حين يكون الموقع بالإنجليزية — إلزامية ما دام العربي مكتوباً (19 ديسمبر 2026) */}
           <ClearableInput
             className="field__control vp-attr__en"
             dir="ltr"
             inputMode="text"
-            aria-label={t(`${attr.nameAr} بالإنجليزية · اختياري`, `${label} in English · optional`)}
-            placeholder={t('بالإنجليزية · اختياري', 'In English · optional')}
+            aria-label={t(`${attr.nameAr} بالإنجليزية`, `${label} in English`)}
+            placeholder={t('بالإنجليزية · مطلوبة مع العربية', 'In English · required with the Arabic')}
+            {...(errorEn ? { 'aria-invalid': true, 'aria-describedby': `${id}-en-error` } : {})}
             value={valueEn}
             onChange={(e) => onChangeEn(e.target.value)}
           />
+          {errorEn ? (
+            <p className="field__error" id={`${id}-en-error`} role="alert">
+              {errorEn}
+            </p>
+          ) : null}
         </>
       ) : (
         <ClearableInput

@@ -171,6 +171,7 @@ export interface OrderItemView {
   /** الاسم الإنجليزي لحظة الطلب إن كتبه البائع — null للطلبات القديمة، فيُعرض العربي */
   productNameSnapshotEn?: string | null;
   variantLabelSnapshot: string | null;
+  variantLabelSnapshotEn: string | null;
   skuSnapshot: string;
   unitPriceMinorUnits: string;
   qty: number;

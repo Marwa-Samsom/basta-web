@@ -140,6 +140,7 @@ function subView(order: Order, sub: SubOrder, index: number, lang: Lang) {
         productNameSnapshotAr: product?.nameAr ?? '—',
         productNameSnapshotEn: product?.nameEn ?? null,
         variantLabelSnapshot: found ? variantLabel(found.variant, 'ar') : null,
+        variantLabelSnapshotEn: found ? variantLabel(found.variant, 'en') : null,
         skuSnapshot: found?.variant.sku ?? '',
         unitPriceMinorUnits: String(it.unitMinor),
         qty: it.qty,

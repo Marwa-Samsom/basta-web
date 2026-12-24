@@ -8,6 +8,7 @@ import { EmptyState, TextArea, TextInput } from '@/components/ui';
 import { useLocale, useT } from '@/components/locale';
 import { api } from '@/lib/api';
 import { useFieldErrors } from '@/lib/field-errors';
+import { englishProblem } from '@/lib/english-required';
 
 type PageKey = 'slug' | 'titleAr' | 'titleEn' | 'bodyAr' | 'bodyEn';
 const PAGE_KEYS: readonly PageKey[] = ['slug', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn'];
@@ -20,7 +21,7 @@ interface Page {
   slug: string;
   titleAr: string;
   bodyAr: string;
-  /** النسخة الإنجليزية — اختيارية، بلاها يرى الزائر الإنجليزي العربي (27 نوفمبر 2026) */
+  /** النسخة الإنجليزية — إلزامية من 19 ديسمبر 2026 (صفحة قديمة بلاها يُطلب إنجليزيها عند أول حفظ) */
   titleEn: string | null;
   bodyEn: string | null;
   isPublished: boolean;
@@ -75,7 +76,12 @@ export default function AdminPagesPage() {
 
   const save = () =>
     act.run(async () => {
-      // الخانة الإنجليزية الفارغة تُرسَل فارغة فتمحو — الزائر الإنجليزي يرى العربي
+      // العنوان والنصّ بالإنجليزية إلزاميان (19 ديسمبر 2026) — الفحص نفسه الذي في الخادم، والخطأ تحت خانته
+      const blocked = fe.replace({ titleEn: englishProblem('pageTitle', f.titleAr, f.titleEn, t), bodyEn: englishProblem('pageBody', f.bodyAr, f.bodyEn, t) });
+      if (blocked) {
+        fe.focusFirst(editorRef.current);
+        throw new Error('');
+      }
       const body = { slug: f.slug, titleAr: f.titleAr, bodyAr: f.bodyAr, titleEn: f.titleEn, bodyEn: f.bodyEn, isPublished: f.isPublished };
       await sendForm(
         fe,
@@ -203,10 +209,10 @@ export default function AdminPagesPage() {
 
         <section ref={editorRef} className="card ac2-sticky" aria-label={f.id ? t('تحرير الصفحة', 'Edit page') : t('صفحة جديدة', 'New page')}>
           <h2 className="ac2-title">{f.id ? t(`تحرير «${f.titleAr || 'صفحة'}»`, `Edit “${f.titleEn || f.titleAr || 'page'}”`) : t('صفحة جديدة', 'New page')}</h2>
-          <TextInput label={t('العنوان', 'Title')} value={f.titleAr} error={fe.of('titleAr')} onChange={(e) => edit('titleAr', { titleAr: e.target.value })} />
+          <TextInput label={t('العنوان', 'Title')} dir="rtl" lang="ar" value={f.titleAr} error={fe.of('titleAr')} onChange={(e) => edit('titleAr', { titleAr: e.target.value })} />
           <TextInput
-            label={t('العنوان بالإنجليزية', 'Title in English')}
-            optional
+            label={t('العنوان بالإنجليزية *', 'Title in English *')}
+            aria-required
             dir="ltr"
             lang="en"
             maxLength={120}
@@ -230,6 +236,8 @@ export default function AdminPagesPage() {
             }} />
           <TextArea
             label={t('النص', 'Text')}
+            dir="rtl"
+            lang="ar"
             hint={t('سطر فارغ يفصل فقرة عن فقرة.', 'A blank line separates paragraphs.')}
             rows={14}
             value={f.bodyAr}
@@ -237,9 +245,9 @@ export default function AdminPagesPage() {
             onChange={(e) => edit('bodyAr', { bodyAr: e.target.value })}
           />
           <TextArea
-            label={t('النص بالإنجليزية', 'Text in English')}
-            optional
-            hint={t('بلا نصّ إنجليزي يرى زائر الموقع بالإنجليزية النص العربي.', 'Without English text, visitors browsing in English see the Arabic text.')}
+            label={t('النص بالإنجليزية *', 'Text in English *')}
+            aria-required
+            hint={t('يراه زائر الموقع بالإنجليزية.', 'Visitors browsing in English see it.')}
             dir="ltr"
             lang="en"
             rows={8}

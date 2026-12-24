@@ -239,6 +239,7 @@ export interface ProductReview {
   createdAt: string;
   author: string;
   variant: string | null;
+  variantEn: string | null;
   verified: boolean;
 }
 

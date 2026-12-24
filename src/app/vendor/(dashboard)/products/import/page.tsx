@@ -51,6 +51,13 @@ const COLUMN_GUIDE: readonly { col: string; colEn: string; desc: string; en: str
     en: 'Both required — the product name in Arabic and in English, at least 2 characters each.',
   },
   {
+    // كل نصّ عربي يحمل إنجليزيه (19 ديسمبر 2026) — السطر بوصف عربي بلا إنجليزي يُرفض وحده
+    col: 'الوصف_عربي · الوصف_إنجليزي',
+    colEn: 'description_ar · description_en',
+    desc: 'اختياريان — لكن الوصف العربي المكتوب يحتاج وصفاً إنجليزياً بحروف إنجليزية في السطر نفسه.',
+    en: 'Optional — but an Arabic description needs an English description, in English letters, on the same row.',
+  },
+  {
     // لا تُنشأ فئة من الملف: فئة المتجر تحتاج اسميها، والسطر يحمل واحداً
     col: 'الفئة',
     colEn: 'category',

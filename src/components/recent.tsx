@@ -13,10 +13,10 @@ import { imageUrl, type ProductCard, type ProductPage } from '@/lib/storefront';
 import { productCount } from '@/components/compare';
 
 /** يسجّل مشاهدة المنتج في هذا الجهاز — لا يرسم شيئاً */
-export function RecordView({ slug, nameAr, thumb }: { slug: string; nameAr: string; thumb: string | null }) {
+export function RecordView({ slug, nameAr, nameEn, thumb }: { slug: string; nameAr: string; nameEn?: string | null; thumb: string | null }) {
   useEffect(() => {
-    recordView({ slug, nameAr, thumb });
-  }, [slug, nameAr, thumb]);
+    recordView({ slug, nameAr, nameEn: nameEn ?? null, thumb });
+  }, [slug, nameAr, nameEn, thumb]);
   return null;
 }
 
@@ -30,7 +30,7 @@ function toCard(p: ProductPage): ProductCard {
     nameEn: p.nameEn,
     price: p.priceFrom,
     compareAtPrice: cheapest?.compareAtPrice ?? null,
-    vendor: { id: p.vendor.id, slug: p.vendor.slug, nameAr: p.vendor.nameAr },
+    vendor: { id: p.vendor.id, slug: p.vendor.slug, nameAr: p.vendor.nameAr, nameEn: p.vendor.nameEn ?? null },
     thumbnail: p.images[0]?.urls['thumb'] ?? null,
     available: p.available,
     isSoldOut: p.isSoldOut,
@@ -233,7 +233,7 @@ function RecentCard({ item, page, when }: { item: RecentItem; page: Fetched; whe
   const locale = useLocale();
   const live = page && page !== 'error' ? page : null;
   const src = imageUrl(live?.images[0]?.urls['thumb'] ?? item.thumb);
-  const name = (locale === 'en' ? live?.nameEn : null) ?? live?.nameAr ?? item.nameAr;
+  const name = (locale === 'en' ? (live?.nameEn ?? item.nameEn) : null) ?? live?.nameAr ?? item.nameAr;
   const price = live ? priceLabel(live, locale) : null;
 
   const body = (

@@ -102,6 +102,8 @@ export const RECENT_MAX = 20;
 export interface RecentItem {
   slug: string;
   nameAr: string;
+  /** الاسم الإنجليزي إن كتبه البائع — بديل الاسم بلغة الصفحة حين يتعذّر جلب المنتج الحيّ */
+  nameEn?: string | null;
   /** مسار الصورة المصغّرة على خادم الرفع كما يعطيه المتجر */
   thumb: string | null;
   /** وقت آخر مشاهدة بالمللي ثانية */
